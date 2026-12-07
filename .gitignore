@@ -1,0 +1,17 @@
+node_modules/
+dist/
+coverage/
+
+.env
+.env.*
+!.env.example
+
+get-data-prompt.md
+
+.DS_Store
+*.log
+*.pem
+*.key
+client_secret*.json
+credentials.json
+token.json

@@ -1,0 +1,165 @@
+import type { AssistantProfile, AudioFormat } from '../../domain/assistant.ts';
+import { ConfigError } from '../../domain/errors.ts';
+import {
+  LIVE_API_VERSIONS,
+  type LiveApiVersion,
+  type LiveSessionPolicy,
+} from '../../domain/liveSession.ts';
+
+export type ClientMode = 'dev' | 'static';
+
+const CLIENT_MODES: readonly ClientMode[] = ['dev', 'static'];
+
+export interface GoogleOAuthConfig {
+  readonly clientId: string;
+  readonly clientSecret: string;
+  readonly refreshToken: string | null;
+  readonly redirectPort: number;
+}
+
+export interface ToolsConfig {
+  readonly timezone: string;
+  readonly maxEmails: number;
+  readonly maxCalendarEvents: number;
+  readonly maxYouTubeTopVideos: number;
+  readonly snippetMaxChars: number;
+}
+
+export interface ServerConfig {
+  readonly geminiApiKey: string;
+  readonly assistant: AssistantProfile;
+  readonly live: LiveSessionPolicy;
+  readonly audio: AudioFormat;
+  readonly server: {
+    readonly host: string;
+    readonly port: number;
+  };
+  readonly client: {
+    readonly mode: ClientMode;
+    readonly devUrl: string;
+    readonly distDir: string;
+  };
+  readonly google: GoogleOAuthConfig;
+  readonly tools: ToolsConfig;
+}
+
+export type EnvSource = Readonly<Record<string, string | undefined>>;
+
+function isValidTimeZone(timeZone: string): boolean {
+  try {
+    Intl.DateTimeFormat(undefined, { timeZone });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Reads and validates every setting from the environment. There are no
+ * defaults in code: a missing or invalid value is reported, all at once.
+ */
+export function loadServerConfig(env: EnvSource): ServerConfig {
+  const problems: string[] = [];
+
+  const text = (key: string): string => {
+    const value = env[key]?.trim();
+    if (!value) {
+      problems.push(`${key} is required`);
+      return '';
+    }
+    return value;
+  };
+
+  const positiveInt = (key: string): number => {
+    const raw = text(key);
+    if (!raw) {
+      return 0;
+    }
+    const value = Number(raw);
+    if (!Number.isInteger(value) || value <= 0) {
+      problems.push(`${key} must be a positive integer (got "${raw}")`);
+      return 0;
+    }
+    return value;
+  };
+
+  const oneOf = <T extends string>(key: string, allowed: readonly T[]): T => {
+    const raw = text(key);
+    if (raw && !(allowed as readonly string[]).includes(raw)) {
+      problems.push(`${key} must be one of ${allowed.join(', ')} (got "${raw}")`);
+    }
+    return raw as T;
+  };
+
+  const apiKey = text('GEMINI_API_KEY');
+  if (apiKey === 'your_gemini_api_key_here') {
+    problems.push('GEMINI_API_KEY still has the placeholder value');
+  }
+
+  const googleClientId = text('GOOGLE_OAUTH_CLIENT_ID');
+  if (googleClientId === 'your_google_oauth_client_id_here') {
+    problems.push('GOOGLE_OAUTH_CLIENT_ID still has the placeholder value');
+  }
+
+  const googleClientSecret = text('GOOGLE_OAUTH_CLIENT_SECRET');
+  if (googleClientSecret === 'your_google_oauth_client_secret_here') {
+    problems.push('GOOGLE_OAUTH_CLIENT_SECRET still has the placeholder value');
+  }
+
+  const rawRefreshToken = env.GOOGLE_OAUTH_REFRESH_TOKEN?.trim();
+  const refreshToken = rawRefreshToken ? rawRefreshToken : null;
+
+  const timezone = text('APP_TIMEZONE');
+  if (timezone && !isValidTimeZone(timezone)) {
+    problems.push(`APP_TIMEZONE must be a valid IANA timezone (got "${timezone}")`);
+  }
+
+  const config: ServerConfig = {
+    geminiApiKey: apiKey,
+    assistant: {
+      name: text('ASSISTANT_NAME'),
+      tagline: text('ASSISTANT_TAGLINE'),
+      persona: text('ASSISTANT_PERSONA'),
+      voiceName: text('ASSISTANT_VOICE'),
+      languageCode: text('ASSISTANT_LANGUAGE_CODE'),
+    },
+    live: {
+      model: text('GEMINI_LIVE_MODEL'),
+      apiVersion: oneOf<LiveApiVersion>('GEMINI_API_VERSION', LIVE_API_VERSIONS),
+      tokenUses: positiveInt('LIVE_TOKEN_USES'),
+      sessionTtlSeconds: positiveInt('LIVE_SESSION_TTL_SECONDS'),
+      newSessionWindowSeconds: positiveInt('LIVE_NEW_SESSION_WINDOW_SECONDS'),
+    },
+    audio: {
+      inputSampleRate: positiveInt('AUDIO_INPUT_SAMPLE_RATE'),
+      outputSampleRate: positiveInt('AUDIO_OUTPUT_SAMPLE_RATE'),
+    },
+    server: {
+      host: text('SERVER_HOST'),
+      port: positiveInt('SERVER_PORT'),
+    },
+    client: {
+      mode: oneOf<ClientMode>('CLIENT_MODE', CLIENT_MODES),
+      devUrl: `http://${text('WEB_DEV_HOST')}:${positiveInt('WEB_DEV_PORT')}`,
+      distDir: text('CLIENT_DIST_DIR'),
+    },
+    google: {
+      clientId: googleClientId,
+      clientSecret: googleClientSecret,
+      refreshToken,
+      redirectPort: positiveInt('GOOGLE_OAUTH_REDIRECT_PORT'),
+    },
+    tools: {
+      timezone,
+      maxEmails: positiveInt('TOOLS_MAX_EMAILS'),
+      maxCalendarEvents: positiveInt('TOOLS_MAX_CALENDAR_EVENTS'),
+      maxYouTubeTopVideos: positiveInt('TOOLS_MAX_YOUTUBE_TOP_VIDEOS'),
+      snippetMaxChars: positiveInt('TOOLS_SNIPPET_MAX_CHARS'),
+    },
+  };
+
+  if (problems.length > 0) {
+    throw new ConfigError(problems);
+  }
+  return config;
+}

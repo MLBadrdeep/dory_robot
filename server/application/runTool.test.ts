@@ -1,0 +1,160 @@
+import { describe, expect, it, vi } from 'vitest';
+import {
+  GoogleAuthMissingError,
+  InvalidToolArgsError,
+  UnknownToolError,
+} from '../domain/errors.ts';
+import type { ToolLimits } from '../domain/googleTools.ts';
+import type { CalendarReader, GmailReader, YouTubeAnalyticsReader } from './ports.ts';
+import { createRunTool } from './runTool.ts';
+
+const LIMITS: ToolLimits = {
+  timezone: 'Africa/Cairo',
+  maxEmails: 5,
+  maxCalendarEvents: 10,
+  maxYouTubeTopVideos: 5,
+  snippetMaxChars: 120,
+};
+
+function makeHarness() {
+  const gmail: GmailReader = {
+    listUnread: vi.fn(async () => [
+      {
+        from: 'Boss <boss@example.com>',
+        subject: 'Budget   Update',
+        snippet: 'Line 1\nLine 2',
+        receivedAt: '2026-12-05T08:00:00Z',
+      },
+    ]),
+  };
+
+  const calendar: CalendarReader = {
+    listEvents: vi.fn(async () => [
+      {
+        title: 'Standup',
+        start: '2026-12-05T09:00:00Z',
+        end: '2026-12-05T09:30:00Z',
+        location: 'Meet',
+      },
+    ]),
+  };
+
+  const youtube: YouTubeAnalyticsReader = {
+    getAnalytics: vi.fn(async () => ({
+      views: 9000,
+      estimatedMinutesWatched: 1200,
+      subscribersGained: 80,
+      subscribersLost: 5,
+      topVideos: [{ title: 'Episode 1', views: 3000 }],
+    })),
+  };
+
+  const runTool = createRunTool({
+    gmail,
+    calendar,
+    youtube,
+    clock: () => new Date('2026-12-05T10:00:00.000Z'),
+    limits: LIMITS,
+  });
+
+  return { runTool, gmail, calendar, youtube };
+}
+
+describe('runTool use case', () => {
+  it('runs get_unread_emails and caps maxResults to configured limit', async () => {
+    const { runTool, gmail } = makeHarness();
+
+    const result = await runTool('get_unread_emails', { maxResults: 99 });
+
+    expect(gmail.listUnread).toHaveBeenCalledWith(5);
+    expect(result).toEqual({
+      emails: [
+        {
+          from: 'Boss <boss@example.com>',
+          subject: 'Budget Update',
+          snippet: 'Line 1 Line 2',
+          receivedAt: '2026-12-05 10:00',
+        },
+      ],
+    });
+  });
+
+  it('defaults get_unread_emails maxResults to configured limit when omitted', async () => {
+    const { runTool, gmail } = makeHarness();
+
+    await runTool('get_unread_emails', {});
+    expect(gmail.listUnread).toHaveBeenCalledWith(5);
+  });
+
+  it('runs get_calendar_events with timezone-computed window', async () => {
+    const { runTool, calendar } = makeHarness();
+
+    const result = await runTool('get_calendar_events', { range: 'today' });
+
+    expect(calendar.listEvents).toHaveBeenCalledWith({
+      timeMin: '2026-12-04T22:00:00.000Z',
+      timeMax: '2026-12-05T22:00:00.000Z',
+      timeZone: 'Africa/Cairo',
+      maxResults: 10,
+    });
+    expect(result).toEqual({
+      range: 'today',
+      timezone: 'Africa/Cairo',
+      events: [
+        {
+          title: 'Standup',
+          start: '2026-12-05 11:00',
+          end: '2026-12-05 11:30',
+          location: 'Meet',
+        },
+      ],
+    });
+  });
+
+  it('runs get_youtube_analytics and shapes numbers and top videos', async () => {
+    const { runTool, youtube } = makeHarness();
+
+    const result = await runTool('get_youtube_analytics', { period: '7d' });
+
+    expect(youtube.getAnalytics).toHaveBeenCalledWith({
+      startDate: '2026-11-29',
+      endDate: '2026-12-05',
+      topVideoLimit: 5,
+    });
+    expect(result).toEqual({
+      period: '7d',
+      views: 9000,
+      watchTimeHours: 20,
+      subscribersGained: 80,
+      subscribersLost: 5,
+      topVideos: [{ title: 'Episode 1', views: 3000 }],
+    });
+  });
+
+  it('throws UnknownToolError for unregistered tools', async () => {
+    const { runTool } = makeHarness();
+
+    await expect(runTool('send_email', {})).rejects.toBeInstanceOf(UnknownToolError);
+  });
+
+  it('throws InvalidToolArgsError when Zod validation fails', async () => {
+    const { runTool } = makeHarness();
+
+    await expect(runTool('get_calendar_events', { range: 'month' })).rejects.toBeInstanceOf(
+      InvalidToolArgsError,
+    );
+    await expect(runTool('get_youtube_analytics', {})).rejects.toBeInstanceOf(
+      InvalidToolArgsError,
+    );
+    await expect(runTool('get_unread_emails', { maxResults: -2 })).rejects.toBeInstanceOf(
+      InvalidToolArgsError,
+    );
+  });
+
+  it('propagates GoogleAuthMissingError from ports without masking it', async () => {
+    const { runTool, gmail } = makeHarness();
+    vi.mocked(gmail.listUnread).mockRejectedValueOnce(new GoogleAuthMissingError());
+
+    await expect(runTool('get_unread_emails', {})).rejects.toBeInstanceOf(GoogleAuthMissingError);
+  });
+});

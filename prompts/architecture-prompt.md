@@ -1,0 +1,1 @@
+apply clean architecture to the project and make everything in .env with the assistant and do not leave any configs in the code

@@ -1,0 +1,98 @@
+/* Futuristic glassmorphism shell around the Remotion neuro-brain scene.
+   Shell micro-interactions use CSS; everything inside the scene is frame-driven. */
+
+:root {
+  --bg: #04050d;
+  --ink: #eef2ff;
+  --ink-dim: rgba(226, 232, 255, 0.62);
+  --glass: rgba(255, 255, 255, 0.055);
+  --glass-strong: rgba(255, 255, 255, 0.09);
+  --glass-border: rgba(255, 255, 255, 0.14);
+  --glass-shadow: 0 24px 60px -20px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  --accent: #818cf8;
+  --accent-2: #6366f1;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  font-family: 'Inter', 'SF Pro Display', system-ui, -apple-system, 'Segoe UI', 'Noto Sans Arabic', sans-serif;
+  color: var(--ink);
+  background: var(--bg);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* State accent: the shell follows the scene's palette. */
+.shell[data-status='connecting'] { --accent: #38bdf8; --accent-2: #818cf8; }
+.shell[data-status='listening']  { --accent: #22d3ee; --accent-2: #2dd4bf; }
+.shell[data-status='speaking']   { --accent: #d946ef; --accent-2: #a855f7; }
+.shell[data-status='error']      { --accent: #f43f5e; --accent-2: #f97316; }
+.shell[data-status='muted']      { --accent: #94a3b8; --accent-2: #64748b; }
+
+* { box-sizing: border-box; }
+html, body, #root { height: 100%; margin: 0; }
+body { overflow: hidden; }
+
+.shell {
+  position: relative;
+  height: 100%;
+  isolation: isolate;
+}
+.shell--center { display: grid; place-items: center; }
+.loading { color: var(--ink-dim); letter-spacing: 0.2em; text-transform: uppercase; font-size: 12px; }
+
+/* ---------- Glass ---------- */
+.glass {
+  background: linear-gradient(135deg, var(--glass-strong), var(--glass));
+  border: 1px solid var(--glass-border);
+  border-radius: 22px;
+  box-shadow: var(--glass-shadow);
+  backdrop-filter: blur(22px) saturate(160%);
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
+}
+
+/* ---------- Brain hitbox (same size formula as the composition: min(70vh, 86vw)) ---------- */
+.brain-hitbox {
+  position: fixed; left: 50%; top: 50%; z-index: 2;
+  width: calc(min(70vh, 86vw) * 0.56); aspect-ratio: 1;
+  transform: translate(-50%, -50%); border-radius: 50%;
+  background: transparent; border: 0; cursor: pointer;
+}
+.brain-hitbox:disabled { cursor: progress; }
+.brain-hitbox:focus-visible { outline: 2px solid var(--accent); outline-offset: 8px; }
+
+/* ---------- Dock ---------- */
+.dock {
+  position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); z-index: 3;
+  display: flex; gap: 10px; padding: 10px; border-radius: 999px;
+}
+.dock button {
+  font: inherit; font-size: 15px; font-weight: 600; letter-spacing: 0.01em;
+  border-radius: 999px; padding: 12px 26px; cursor: pointer; color: var(--ink);
+  transition: transform 0.35s var(--ease), box-shadow 0.35s var(--ease), background 0.6s var(--ease);
+}
+.dock button:hover:not(:disabled) { transform: translateY(-1px); }
+.dock button:active:not(:disabled) { transform: translateY(1px) scale(0.98); }
+.dock button:disabled { opacity: 0.6; cursor: progress; }
+.dock-primary {
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: linear-gradient(135deg, var(--accent), var(--accent-2));
+  box-shadow: 0 10px 30px -10px var(--accent), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+.dock-primary--stop { background: linear-gradient(135deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.06)); box-shadow: none; }
+.dock-secondary { border: 1px solid var(--glass-border); background: rgba(255, 255, 255, 0.06); }
+.dock-secondary--on { background: rgba(148, 163, 184, 0.25); }
+
+/* ---------- Toast ---------- */
+.toast {
+  position: fixed; left: 50%; bottom: 104px; transform: translateX(-50%); z-index: 3;
+  display: flex; align-items: center; gap: 14px; padding: 12px 14px 12px 18px;
+  max-width: min(560px, 90vw); border-color: rgba(244, 63, 94, 0.45);
+  background: linear-gradient(135deg, rgba(244, 63, 94, 0.18), rgba(255, 255, 255, 0.05));
+}
+.shell--center .toast { position: static; transform: none; }
+.toast-message { font-size: 14px; }
+.toast-dismiss {
+  font: inherit; background: rgba(255, 255, 255, 0.08); color: var(--ink);
+  border: 1px solid var(--glass-border); border-radius: 10px; width: 30px; height: 30px; cursor: pointer;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dock button { transition: none; }
+}
