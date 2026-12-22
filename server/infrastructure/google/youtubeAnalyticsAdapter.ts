@@ -1,4 +1,5 @@
-import { google } from 'googleapis';
+import { youtube as createYouTubeClient } from 'googleapis/build/src/apis/youtube/index.js';
+import { youtubeAnalytics as createYouTubeAnalyticsClient } from 'googleapis/build/src/apis/youtubeAnalytics/index.js';
 import type { YouTubeAnalyticsReader } from '../../application/ports.ts';
 import { GoogleAuthMissingError, GoogleUpstreamError } from '../../domain/errors.ts';
 import type { RawYouTubeAnalytics } from '../../domain/googleTools.ts';
@@ -20,8 +21,8 @@ export function createYouTubeAnalyticsAdapter(
     async getAnalytics({ startDate, endDate, topVideoLimit }): Promise<RawYouTubeAnalytics> {
       try {
         const auth = getAuth();
-        const youtubeAnalytics = google.youtubeAnalytics({ version: 'v2', auth });
-        const youtube = google.youtube({ version: 'v3', auth });
+        const youtubeAnalytics = createYouTubeAnalyticsClient({ version: 'v2', auth });
+        const youtube = createYouTubeClient({ version: 'v3', auth });
 
         const [totalsRes, topVideosRes] = await Promise.all([
           youtubeAnalytics.reports.query({

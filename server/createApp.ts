@@ -1,0 +1,46 @@
+import type { Hono } from 'hono';
+import { createIssueLiveSession } from './application/issueLiveSession.ts';
+import { createRunTool } from './application/runTool.ts';
+import { toPublicProfile } from './domain/assistant.ts';
+import type { ServerConfig } from './infrastructure/config/serverConfig.ts';
+import { createGeminiTokenIssuer } from './infrastructure/gemini/geminiTokenIssuer.ts';
+import { createCalendarAdapter } from './infrastructure/google/calendarAdapter.ts';
+import { createGmailAdapter } from './infrastructure/google/gmailAdapter.ts';
+import { createGoogleAuthClient } from './infrastructure/google/googleAuthClient.ts';
+import { createYouTubeAnalyticsAdapter } from './infrastructure/google/youtubeAnalyticsAdapter.ts';
+import { createHttpApp, type WebClient } from './interface/http/app.ts';
+
+/**
+ * Shared composition root used by both the local Node server (`server/main.ts`)
+ * and the Vercel Serverless Function (`api/index.ts`).
+ */
+export function createBakeezaApp(config: ServerConfig): { app: Hono; client: WebClient } {
+  const clock = () => new Date();
+  const getGoogleAuth = createGoogleAuthClient(config.google);
+
+  const client: WebClient =
+    config.client.mode === 'dev'
+      ? { mode: 'dev', devUrl: config.client.devUrl }
+      : { mode: 'static', distDir: config.client.distDir };
+
+  const app = createHttpApp({
+    issueLiveSession: createIssueLiveSession({
+      issuer: createGeminiTokenIssuer(config.geminiApiKey),
+      clock,
+      assistant: config.assistant,
+      policy: config.live,
+    }),
+    runTool: createRunTool({
+      gmail: createGmailAdapter(getGoogleAuth),
+      calendar: createCalendarAdapter(getGoogleAuth),
+      youtube: createYouTubeAnalyticsAdapter(getGoogleAuth),
+      clock,
+      limits: config.tools,
+    }),
+    publicProfile: toPublicProfile(config.assistant, config.audio),
+    client,
+    logError: (message) => console.error(`[${config.assistant.name}] ${message}`),
+  });
+
+  return { app, client };
+}

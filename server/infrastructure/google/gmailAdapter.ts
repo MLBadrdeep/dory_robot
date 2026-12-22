@@ -1,4 +1,4 @@
-import { google } from 'googleapis';
+import { gmail as createGmailClient } from 'googleapis/build/src/apis/gmail/index.js';
 import type { GmailReader } from '../../application/ports.ts';
 import { GoogleAuthMissingError, GoogleUpstreamError } from '../../domain/errors.ts';
 import type { RawEmail } from '../../domain/googleTools.ts';
@@ -12,7 +12,7 @@ export function createGmailAdapter(getAuth: () => OAuth2ClientInstance): GmailRe
     async listUnread(maxResults: number): Promise<readonly RawEmail[]> {
       try {
         const auth = getAuth();
-        const gmail = google.gmail({ version: 'v1', auth });
+        const gmail = createGmailClient({ version: 'v1', auth });
 
         const listResponse = await gmail.users.messages.list({
           userId: 'me',

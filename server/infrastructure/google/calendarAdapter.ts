@@ -1,4 +1,4 @@
-import { google } from 'googleapis';
+import { calendar as createCalendarClient } from 'googleapis/build/src/apis/calendar/index.js';
 import type { CalendarReader } from '../../application/ports.ts';
 import { GoogleAuthMissingError, GoogleUpstreamError } from '../../domain/errors.ts';
 import type { RawCalendarEvent } from '../../domain/googleTools.ts';
@@ -12,7 +12,7 @@ export function createCalendarAdapter(getAuth: () => OAuth2ClientInstance): Cale
     async listEvents({ timeMin, timeMax, timeZone, maxResults }): Promise<readonly RawCalendarEvent[]> {
       try {
         const auth = getAuth();
-        const calendar = google.calendar({ version: 'v3', auth });
+        const calendar = createCalendarClient({ version: 'v3', auth });
 
         const response = await calendar.events.list({
           calendarId: 'primary',
