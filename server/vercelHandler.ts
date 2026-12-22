@@ -1,7 +1,7 @@
 import type { Hono } from 'hono';
-import { createBakeezaApp } from '../server/createApp.ts';
-import { ConfigError } from '../server/domain/errors.ts';
-import { loadServerConfig } from '../server/infrastructure/config/serverConfig.ts';
+import { createBakeezaApp } from './createApp.ts';
+import { ConfigError } from './domain/errors.ts';
+import { loadServerConfig } from './infrastructure/config/serverConfig.ts';
 
 let cachedApp: Hono | null = null;
 
