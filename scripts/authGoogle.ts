@@ -100,7 +100,7 @@ const server = createServer(async (req, res) => {
     writeFileSync(envPath, nextEnv, 'utf8');
 
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-    res.end('<html><body><h2>Bakeeza Google authorization saved.</h2><p>You can close this tab.</p></body></html>');
+    res.end('<html><body><h2>Dory (دوري) Google authorization saved.</h2><p>You can close this tab.</p></body></html>');
 
     console.log('saved');
     server.close(() => process.exit(0));

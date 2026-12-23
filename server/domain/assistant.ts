@@ -19,11 +19,13 @@ export interface AssistantProfile {
 export function toPublicProfile(
   profile: AssistantProfile,
   audio: AudioFormat,
+  uploadMaxBytes: number,
 ): PublicAssistantProfile {
   return {
     name: profile.name,
     tagline: profile.tagline,
     languageCode: profile.languageCode,
     audio: { ...audio },
+    uploadMaxBytes,
   };
 }

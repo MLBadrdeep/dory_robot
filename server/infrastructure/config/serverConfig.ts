@@ -25,6 +25,18 @@ export interface ToolsConfig {
   readonly snippetMaxChars: number;
 }
 
+export interface CurriculumConfig {
+  /** Null until `npm run curriculum:ingest` creates the File Search store. */
+  readonly storeName: string | null;
+  readonly model: string;
+}
+
+export interface UploadsConfig {
+  readonly analysisModel: string;
+  readonly maxBytes: number;
+  readonly adminPasscode: string;
+}
+
 export interface ServerConfig {
   readonly geminiApiKey: string;
   readonly assistant: AssistantProfile;
@@ -41,7 +53,12 @@ export interface ServerConfig {
   };
   readonly google: GoogleOAuthConfig;
   readonly tools: ToolsConfig;
+  readonly curriculum: CurriculumConfig;
+  readonly uploads: UploadsConfig;
 }
+
+const ADMIN_PASSCODE_PLACEHOLDER = 'your_admin_upload_passcode_here';
+const ADMIN_PASSCODE_MIN_LENGTH = 12;
 
 export type EnvSource = Readonly<Record<string, string | undefined>>;
 
@@ -109,6 +126,21 @@ export function loadServerConfig(env: EnvSource): ServerConfig {
   const rawRefreshToken = env.GOOGLE_OAUTH_REFRESH_TOKEN?.trim();
   const refreshToken = rawRefreshToken ? rawRefreshToken : null;
 
+  const rawStoreName = env.CURRICULUM_FILE_SEARCH_STORE?.trim();
+  const curriculumStoreName = rawStoreName ? rawStoreName : null;
+  if (curriculumStoreName && !curriculumStoreName.startsWith('fileSearchStores/')) {
+    problems.push(
+      `CURRICULUM_FILE_SEARCH_STORE must look like fileSearchStores/<id> (got "${curriculumStoreName}")`,
+    );
+  }
+
+  const adminPasscode = text('ADMIN_UPLOAD_PASSCODE');
+  if (adminPasscode === ADMIN_PASSCODE_PLACEHOLDER) {
+    problems.push('ADMIN_UPLOAD_PASSCODE still has the placeholder value');
+  } else if (adminPasscode && adminPasscode.length < ADMIN_PASSCODE_MIN_LENGTH) {
+    problems.push(`ADMIN_UPLOAD_PASSCODE must be at least ${ADMIN_PASSCODE_MIN_LENGTH} characters`);
+  }
+
   const timezone = text('APP_TIMEZONE');
   if (timezone && !isValidTimeZone(timezone)) {
     problems.push(`APP_TIMEZONE must be a valid IANA timezone (got "${timezone}")`);
@@ -155,6 +187,15 @@ export function loadServerConfig(env: EnvSource): ServerConfig {
       maxCalendarEvents: positiveInt('TOOLS_MAX_CALENDAR_EVENTS'),
       maxYouTubeTopVideos: positiveInt('TOOLS_MAX_YOUTUBE_TOP_VIDEOS'),
       snippetMaxChars: positiveInt('TOOLS_SNIPPET_MAX_CHARS'),
+    },
+    curriculum: {
+      storeName: curriculumStoreName,
+      model: text('CURRICULUM_MODEL'),
+    },
+    uploads: {
+      analysisModel: text('FILE_ANALYSIS_MODEL'),
+      maxBytes: positiveInt('UPLOAD_MAX_BYTES'),
+      adminPasscode,
     },
   };
 

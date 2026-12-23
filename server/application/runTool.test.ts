@@ -5,7 +5,7 @@ import {
   UnknownToolError,
 } from '../domain/errors.ts';
 import type { ToolLimits } from '../domain/googleTools.ts';
-import type { CalendarReader, GmailReader, YouTubeAnalyticsReader } from './ports.ts';
+import type { CalendarReader, CurriculumSearcher, GmailReader, YouTubeAnalyticsReader } from './ports.ts';
 import { createRunTool } from './runTool.ts';
 
 const LIMITS: ToolLimits = {
@@ -49,15 +49,23 @@ function makeHarness() {
     })),
   };
 
+  const curriculum: CurriculumSearcher = {
+    search: vi.fn(async () => ({
+      answer: 'النبات له جذر وساق وأوراق.',
+      sources: [{ title: 'كتاب العلوم - الصف الرابع الابتدائي', grade: 4 as const, subject: 'science' as const, page: 12 }],
+    })),
+  };
+
   const runTool = createRunTool({
     gmail,
     calendar,
     youtube,
+    curriculum,
     clock: () => new Date('2026-12-05T10:00:00.000Z'),
     limits: LIMITS,
   });
 
-  return { runTool, gmail, calendar, youtube };
+  return { runTool, gmail, calendar, youtube, curriculum };
 }
 
 describe('runTool use case', () => {
@@ -129,6 +137,45 @@ describe('runTool use case', () => {
       subscribersLost: 5,
       topVideos: [{ title: 'Episode 1', views: 3000 }],
     });
+  });
+
+  it('runs search_curriculum with grade (coerced) and optional subject', async () => {
+    const { runTool, curriculum } = makeHarness();
+
+    const result = await runTool('search_curriculum', {
+      question: '  إيه أجزاء النبات؟ ',
+      grade: '4',
+      subject: 'science',
+    });
+
+    expect(curriculum.search).toHaveBeenCalledWith({
+      question: 'إيه أجزاء النبات؟',
+      grade: 4,
+      subject: 'science',
+    });
+    expect(result).toEqual({
+      grade: 4,
+      subject: 'science',
+      answer: 'النبات له جذر وساق وأوراق.',
+      sources: [{ title: 'كتاب العلوم - الصف الرابع الابتدائي', grade: 4, subject: 'science', page: 12 }],
+    });
+
+    await runTool('search_curriculum', { question: 'سؤال', grade: 6 });
+    expect(curriculum.search).toHaveBeenLastCalledWith({ question: 'سؤال', grade: 6 });
+  });
+
+  it('rejects search_curriculum with out-of-range grade, unknown subject or empty question', async () => {
+    const { runTool } = makeHarness();
+
+    await expect(runTool('search_curriculum', { question: 'q', grade: 2 })).rejects.toBeInstanceOf(
+      InvalidToolArgsError,
+    );
+    await expect(
+      runTool('search_curriculum', { question: 'q', grade: 4, subject: 'music' }),
+    ).rejects.toBeInstanceOf(InvalidToolArgsError);
+    await expect(runTool('search_curriculum', { question: '   ', grade: 4 })).rejects.toBeInstanceOf(
+      InvalidToolArgsError,
+    );
   });
 
   it('throws UnknownToolError for unregistered tools', async () => {

@@ -1,9 +1,9 @@
 /**
- * Full-screen Remotion composition: the whole Bakeeza experience.
+ * Full-screen Remotion composition: the kid-friendly «دوري» experience.
  *
- *   Layer 1 · NeuralTissue  – dark neural tissue background (slowest, atmospheric)
- *   Layer 2 · BrainCore     – the glass brain (primary subject)
- *   Layer 3 · Hud           – glass telemetry + frame graphics (secondary/tertiary detail)
+ *   Layer 1 · StorybookSky – bright daytime sky, drifting clouds, sun, hills
+ *   Layer 2 · DoryMascot   – friendly animated Dory mascot reacting to voice
+ *   Layer 3 · KidHud       – simple Arabic status pill & active tool indicator
  *
  * One LiveSignal drives every layer so state colour, energy and audio stay in sync.
  */
@@ -11,9 +11,9 @@ import { useRef } from 'react';
 import { AbsoluteFill, useCurrentFrame, useVideoConfig } from 'remotion';
 import type { PublicAssistantProfile } from '../../../shared/apiContract.ts';
 import type { SessionStatus } from '../../domain/sessionStatus.ts';
-import { BrainCore } from './layers/BrainCore.tsx';
-import { Hud } from './layers/Hud.tsx';
-import { NeuralTissue } from './layers/NeuralTissue.tsx';
+import { DoryMascot } from './layers/DoryMascot.tsx';
+import { KidHud } from './layers/KidHud.tsx';
+import { StorybookSky } from './layers/StorybookSky.tsx';
 import { initialSignal, stepLiveSignal, type LiveSignal } from './liveSignal.ts';
 
 export type NeuroExperienceProps = {
@@ -25,8 +25,8 @@ export type NeuroExperienceProps = {
   readonly profile: PublicAssistantProfile;
 };
 
-/** Brain diameter for a viewport (the App hitbox uses the same formula in CSS). */
-export const brainSizeFor = (width: number, height: number): number => Math.min(height * 0.7, width * 0.86);
+/** Mascot diameter for a viewport (the App hitbox uses the same formula in CSS). */
+export const brainSizeFor = (width: number, height: number): number => Math.min(height * 0.56, width * 0.78);
 
 /** Advances the live signal once per new frame (safe under StrictMode double render). */
 function useLiveSignal(frame: number, status: SessionStatus, muted: boolean, getAudioLevel: () => number): LiveSignal {
@@ -47,17 +47,16 @@ export function NeuroExperience({
   const frame = useCurrentFrame();
   const { width, height } = useVideoConfig();
   const signal = useLiveSignal(frame, status, muted, getAudioLevel);
-  const brainSize = brainSizeFor(width, height);
+  const mascotSize = brainSizeFor(width, height);
 
   return (
-    <AbsoluteFill style={{ backgroundColor: '#020309', overflow: 'hidden' }}>
-      <NeuralTissue frame={frame} width={width} height={height} signal={signal} />
-      <BrainCore frame={frame} size={brainSize} signal={signal} status={status} />
-      <Hud
-        frame={frame}
+    <AbsoluteFill style={{ backgroundColor: '#D9F2FF', overflow: 'hidden' }}>
+      <StorybookSky frame={frame} width={width} height={height} signal={signal} />
+      <DoryMascot frame={frame} size={mascotSize} signal={signal} status={status} muted={muted} />
+      <KidHud
         width={width}
         height={height}
-        brainSize={brainSize}
+        brainSize={mascotSize}
         signal={signal}
         status={status}
         muted={muted}

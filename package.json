@@ -1,5 +1,5 @@
 {
-  "name": "bakeeza",
+  "name": "dory",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -13,7 +13,9 @@
     "start": "npm run build && CLIENT_MODE=static tsx server/main.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "auth:google": "tsx scripts/authGoogle.ts"
+    "auth:google": "tsx scripts/authGoogle.ts",
+    "curriculum:ingest": "node scripts/ingestCurriculum.ts",
+    "curriculum:add": "node scripts/addCurriculumFile.ts"
   },
   "dependencies": {
     "@google/genai": "^1.0.0",
@@ -34,6 +36,7 @@
     "concurrently": "^9.1.2",
     "tsx": "^4.19.3",
     "typescript": "^5.8.2",
+    "unpdf": "^3.1.0",
     "vitest": "^3.1.1"
   }
 }

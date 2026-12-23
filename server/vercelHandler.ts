@@ -1,5 +1,5 @@
 import type { Hono } from 'hono';
-import { createBakeezaApp } from './createApp.ts';
+import { createDoryApp } from './createApp.ts';
 import { ConfigError } from './domain/errors.ts';
 import { loadServerConfig } from './infrastructure/config/serverConfig.ts';
 
@@ -8,7 +8,7 @@ let cachedApp: Hono | null = null;
 function getApp(): Hono {
   if (!cachedApp) {
     const config = loadServerConfig(process.env);
-    cachedApp = createBakeezaApp(config).app;
+    cachedApp = createDoryApp(config).app;
   }
   return cachedApp;
 }
@@ -43,11 +43,11 @@ export default {
       return await getApp().fetch(normalizeApiRequest(request));
     } catch (error) {
       if (error instanceof ConfigError) {
-        console.error(`[Bakeeza] ${error.message}`);
+        console.error(`[Dory] ${error.message}`);
         return Response.json({ error: 'Server configuration is incomplete.' }, { status: 500 });
       }
       const message = error instanceof Error ? error.message : String(error);
-      console.error(`[Bakeeza] Unhandled API error: ${message}`);
+      console.error(`[Dory] Unhandled API error: ${message}`);
       return Response.json({ error: 'Internal server error.' }, { status: 500 });
     }
   },

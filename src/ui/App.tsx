@@ -1,5 +1,14 @@
-import { useEffect } from 'react';
-import type { PublicAssistantProfile } from '../../shared/apiContract.ts';
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import {
+  CURRICULUM_GRADE_LABELS,
+  CURRICULUM_GRADES,
+  CURRICULUM_SUBJECT_LABELS,
+  CURRICULUM_SUBJECTS,
+  UPLOAD_MIME_TYPES,
+  type CurriculumGrade,
+  type CurriculumSubject,
+  type PublicAssistantProfile,
+} from '../../shared/apiContract.ts';
 import type { ClientDeps } from '../application/ports.ts';
 import { isSessionActive } from '../domain/sessionStatus.ts';
 import { useAssistantProfile } from './hooks/useAssistantProfile.ts';
@@ -10,21 +19,45 @@ export interface AppProps {
   readonly deps: ClientDeps;
 }
 
-/** Loads the assistant profile from the server, then renders the voice studio. */
+const GRADE_STORAGE_KEY = 'dory.grade';
+const UPLOAD_ACCEPT = UPLOAD_MIME_TYPES.join(',');
+
+function readStoredGrade(): CurriculumGrade {
+  const stored = Number(globalThis.localStorage?.getItem(GRADE_STORAGE_KEY));
+  return (CURRICULUM_GRADES as readonly number[]).includes(stored) ? (stored as CurriculumGrade) : 4;
+}
+
+function formatMegabytes(bytes: number): string {
+  return `${Math.floor(bytes / 1_000_000)} MB`;
+}
+
+/** Text added to the live conversation after a student uploads a file. */
+function buildFileContext(fileName: string, content: string): string {
+  return [
+    `[ملف من الطالب] الطالب رفع ملف اسمه «${fileName}». ده محتواه:`,
+    content,
+    'اتكلمي مع الطفل عنه بالصوت بالصيغة المناسبة ليه (ولد أو بنت): اسألي محتاج مساعدة في إيه، واشرحي خطوة بخطوة من غير ما تحلي الواجب بداله أو بدالها.',
+  ].join('\n');
+}
+
+/** Loads the assistant profile from the server, then renders the Dory voice studio. */
 export function App({ deps }: AppProps) {
   const profileState = useAssistantProfile(deps.api);
 
   if (profileState.kind === 'loading') {
     return (
-      <main className="shell shell--center">
-        <p className="loading">Loading…</p>
+      <main className="shell shell--center" dir="rtl">
+        <div className="loading-card">
+          <img src="/dory-logo.svg" alt="شعار دوري" className="loading-logo" />
+          <p className="loading">جاري تحميل دوري…</p>
+        </div>
       </main>
     );
   }
   if (profileState.kind === 'error') {
     return (
-      <main className="shell shell--center">
-        <div className="glass toast" role="alert">
+      <main className="shell shell--center" dir="rtl">
+        <div className="pill toast" role="alert">
           <span className="toast-message">{profileState.message}</span>
         </div>
       </main>
@@ -39,21 +72,84 @@ interface VoiceStudioProps {
 }
 
 function VoiceStudio({ deps, profile }: VoiceStudioProps) {
-  const { status, muted, error, activeTools, connect, disconnect, toggleMute, clearError, getAudioLevel } =
-    useVoiceSession(deps, profile);
+  const [grade, setGrade] = useState<CurriculumGrade>(readStoredGrade);
+  const [uploading, setUploading] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [teacherOpen, setTeacherOpen] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const {
+    status,
+    muted,
+    error,
+    activeTools,
+    connect,
+    disconnect,
+    toggleMute,
+    clearError,
+    getAudioLevel,
+    shareContext,
+  } = useVoiceSession(deps, profile, grade);
   const active = isSessionActive(status);
 
   useEffect(() => {
     document.title = `${profile.name} · ${profile.tagline}`;
     document.documentElement.lang = profile.languageCode;
+    document.documentElement.dir = 'rtl';
   }, [profile]);
+
+  useEffect(() => {
+    globalThis.localStorage?.setItem(GRADE_STORAGE_KEY, String(grade));
+  }, [grade]);
+
+  useEffect(() => {
+    if (!notice) {
+      return undefined;
+    }
+    const timer = setTimeout(() => setNotice(null), 6000);
+    return () => clearTimeout(timer);
+  }, [notice]);
 
   const handleToggleSession = () => {
     void (active ? disconnect() : connect());
   };
 
+  const handleFileChosen = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) {
+      return;
+    }
+    setUploadError(null);
+    if (file.size > profile.uploadMaxBytes) {
+      setUploadError(`الملف كبير. أقصى حجم ${formatMegabytes(profile.uploadMaxBytes)}.`);
+      return;
+    }
+    setUploading(true);
+    try {
+      const result = await deps.api.analyzeFile(file, grade);
+      const sentNow = shareContext(buildFileContext(result.fileName, result.content));
+      setNotice(
+        sentNow
+          ? `${profile.name} شافت الملف «${result.fileName}». اسألها عنه دلوقتي!`
+          : `الملف «${result.fileName}» جاهز. اضغط «اتكلم مع ${profile.name}» عشان تشوفه.`,
+      );
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : 'معرفتش أقرا الملف.');
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const shownError = error ?? uploadError;
+  const dismissError = () => {
+    clearError();
+    setUploadError(null);
+  };
+
   return (
-    <main className="shell" data-status={muted && active ? 'muted' : status}>
+    <main className="shell" dir="rtl" data-status={muted && active ? 'muted' : status}>
       <NeuroExperiencePlayer
         status={status}
         muted={muted}
@@ -67,26 +163,65 @@ function VoiceStudio({ deps, profile }: VoiceStudioProps) {
         className="brain-hitbox"
         onClick={handleToggleSession}
         disabled={status === 'connecting'}
-        aria-label={active ? `End voice session with ${profile.name}` : `Start voice session with ${profile.name}`}
+        aria-label={active ? `إنهاء المحادثة مع ${profile.name}` : `ابدأ الكلام مع ${profile.name}`}
       />
 
-      {error ? (
-        <div className="glass toast" role="alert">
-          <span className="toast-message">{error}</span>
-          <button type="button" className="toast-dismiss" onClick={clearError} aria-label="Dismiss error">
+      <header className="top-bar" dir="rtl">
+        <div className="pill brand-badge">
+          <img src="/dory-logo.svg" alt={`شعار ${profile.name}`} className="brand-logo" />
+          <div className="brand-text">
+            <span className="brand-name">{profile.name}</span>
+            <span className="brand-tagline">{profile.tagline}</span>
+          </div>
+        </div>
+
+        <nav className="pill grade-bar" aria-label="اختيار الصف">
+          <span className="grade-bar-label">الصف</span>
+          {CURRICULUM_GRADES.map((value) => (
+            <button
+              key={value}
+              type="button"
+              className={`grade-chip ${grade === value ? 'grade-chip--on' : ''}`}
+              onClick={() => setGrade(value)}
+              disabled={active}
+              aria-pressed={grade === value}
+              title={active ? 'اقفل المكالمة الأول عشان تغيّر الصف' : CURRICULUM_GRADE_LABELS[value]}
+            >
+              {value}
+            </button>
+          ))}
+        </nav>
+
+        <button type="button" className="pill teacher-toggle" onClick={() => setTeacherOpen(true)}>
+          👩‍🏫 لوحة المعلم
+        </button>
+      </header>
+
+      {shownError ? (
+        <div className="pill toast" role="alert">
+          <span className="toast-message">{shownError}</span>
+          <button type="button" className="toast-dismiss" onClick={dismissError} aria-label="إغلاق الرسالة">
             ✕
           </button>
         </div>
+      ) : notice ? (
+        <div className="pill toast toast--info" role="status">
+          <span className="toast-message">{notice}</span>
+        </div>
       ) : null}
 
-      <footer className="glass dock">
+      <footer className="pill dock">
         <button
           type="button"
           className={`dock-primary ${active ? 'dock-primary--stop' : ''}`}
           onClick={handleToggleSession}
           disabled={status === 'connecting'}
         >
-          {status === 'connecting' ? 'Connecting…' : active ? 'End session' : `Talk to ${profile.name}`}
+          {status === 'connecting'
+            ? '⏳ جاري الاتصال…'
+            : active
+              ? '⏹️ إنهاء المكالمة'
+              : `🎤 اتكلم مع ${profile.name}`}
         </button>
         {active && status !== 'connecting' ? (
           <button
@@ -95,10 +230,170 @@ function VoiceStudio({ deps, profile }: VoiceStudioProps) {
             onClick={toggleMute}
             aria-pressed={muted}
           >
-            {muted ? 'Unmute' : 'Mute'}
+            {muted ? '🔊 تشغيل الصوت' : '🔇 كتم الصوت'}
           </button>
         ) : null}
+        <button
+          type="button"
+          className="dock-secondary dock-upload"
+          onClick={() => fileInputRef.current?.click()}
+          disabled={uploading}
+          title="ارفع صورة واجب أو صفحة من الكتاب أو PDF"
+        >
+          {uploading ? '⏳ بقرأ الملف…' : '📎 ارفع ملف'}
+        </button>
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept={UPLOAD_ACCEPT}
+          hidden
+          onChange={(event) => void handleFileChosen(event)}
+        />
       </footer>
+
+      {teacherOpen ? (
+        <TeacherPanel
+          deps={deps}
+          assistantName={profile.name}
+          defaultGrade={grade}
+          maxBytes={profile.uploadMaxBytes}
+          onClose={() => setTeacherOpen(false)}
+        />
+      ) : null}
     </main>
+  );
+}
+
+interface TeacherPanelProps {
+  readonly deps: ClientDeps;
+  readonly assistantName: string;
+  readonly defaultGrade: CurriculumGrade;
+  readonly maxBytes: number;
+  readonly onClose: () => void;
+}
+
+/** Teacher/parent form: adds a document to the curriculum library (passcode protected). */
+function TeacherPanel({ deps, assistantName, defaultGrade, maxBytes, onClose }: TeacherPanelProps) {
+  const [passcode, setPasscode] = useState('');
+  const [grade, setGrade] = useState<CurriculumGrade>(defaultGrade);
+  const [subject, setSubject] = useState<CurriculumSubject>('arabic');
+  const [title, setTitle] = useState('');
+  const [file, setFile] = useState<File | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
+
+  const handleSubmit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!file) {
+      setMessage({ kind: 'error', text: 'اختار ملف الأول.' });
+      return;
+    }
+    if (file.size > maxBytes) {
+      setMessage({
+        kind: 'error',
+        text: `الملف أكبر من ${formatMegabytes(maxBytes)}. للملفات الكبيرة استخدم أمر npm run curriculum:add.`,
+      });
+      return;
+    }
+    setBusy(true);
+    setMessage(null);
+    try {
+      const result = await deps.api.uploadCurriculumFile({ file, grade, subject, title, passcode });
+      setMessage({ kind: 'ok', text: `تمت الإضافة للمنهج: ${result.displayName}` });
+      setFile(null);
+      setTitle('');
+    } catch (err) {
+      setMessage({ kind: 'error', text: err instanceof Error ? err.message : 'فشل الرفع.' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="modal-backdrop" role="presentation" onClick={onClose}>
+      <form
+        className="teacher-panel"
+        dir="rtl"
+        role="dialog"
+        aria-modal="true"
+        aria-label="لوحة المعلم"
+        onClick={(event) => event.stopPropagation()}
+        onSubmit={(event) => void handleSubmit(event)}
+      >
+        <div className="teacher-head">
+          <img src="/dory-logo.svg" alt="" className="teacher-logo" />
+          <div>
+            <h2>إضافة ملف للمنهج</h2>
+            <p className="teacher-hint">
+              الملف هيتضاف لمكتبة {assistantName} عشان تقدر تجاوب منه للصف والمادة اللي تختارهم.
+            </p>
+          </div>
+        </div>
+
+        <label>
+          الرمز السري
+          <input
+            type="password"
+            value={passcode}
+            onChange={(event) => setPasscode(event.target.value)}
+            autoComplete="current-password"
+            required
+          />
+        </label>
+
+        <div className="teacher-row">
+          <label>
+            الصف
+            <select value={grade} onChange={(event) => setGrade(Number(event.target.value) as CurriculumGrade)}>
+              {CURRICULUM_GRADES.map((value) => (
+                <option key={value} value={value}>
+                  {CURRICULUM_GRADE_LABELS[value]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            المادة
+            <select value={subject} onChange={(event) => setSubject(event.target.value as CurriculumSubject)}>
+              {CURRICULUM_SUBJECTS.map((value) => (
+                <option key={value} value={value}>
+                  {CURRICULUM_SUBJECT_LABELS[value]}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+
+        <label>
+          عنوان الملف (اختياري)
+          <input type="text" value={title} maxLength={80} onChange={(event) => setTitle(event.target.value)} />
+        </label>
+
+        <label>
+          الملف (صورة أو PDF أو نص، حتى {formatMegabytes(maxBytes)})
+          <input
+            type="file"
+            accept={UPLOAD_ACCEPT}
+            onChange={(event) => setFile(event.target.files?.[0] ?? null)}
+            required
+          />
+        </label>
+
+        {message ? (
+          <p className={`teacher-message teacher-message--${message.kind}`} role="status">
+            {message.text}
+          </p>
+        ) : null}
+
+        <div className="teacher-actions">
+          <button type="submit" className="teacher-submit" disabled={busy}>
+            {busy ? 'جاري الإضافة…' : 'أضف للمنهج'}
+          </button>
+          <button type="button" className="teacher-cancel" onClick={onClose}>
+            إغلاق
+          </button>
+        </div>
+      </form>
+    </div>
   );
 }

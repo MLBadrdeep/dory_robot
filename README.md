@@ -1,10 +1,12 @@
-# Bakeeza
+# دوري (Dory)
 
-A real-time Egyptian Arabic voice assistant built with Vite, React, Remotion HUD, Hono, and the Gemini Live API (`@google/genai`).
+A real-time Egyptian Arabic voice learning companion for primary school students (grades 3–6), built with Vite, React, Remotion, Hono, and the Gemini Live API (`@google/genai`).
 
-- **Server-side ephemeral tokens** (`POST /api/token`): `GEMINI_API_KEY` stays strictly on the server; persona, voice, language, and tool declarations are locked into each short-lived token.
+- **Server-side ephemeral tokens** (`POST /api/token`): `GEMINI_API_KEY` stays strictly on the server; persona, voice, language, grade, and tool declarations are locked into each short-lived token.
 - **Full-duplex audio**: Streams 16 kHz mono PCM from the microphone (`AudioWorklet`) and plays 24 kHz PCM responses gaplessly with barge-in support.
-- **Read-only Google tools** (`POST /api/tools/:name`): Lets Bakeeza read unread Gmail messages, Google Calendar events, and YouTube Analytics for your own channel via server-side OAuth 2.0.
+- **Official curriculum search** (`POST /api/tools/search_curriculum`): Searches indexed Egyptian Ministry of Education primary textbooks (grades 3–6) via Gemini File Search and returns grounded answers with book citations.
+- **Student & teacher uploads** (`POST /api/files/analyze`, `POST /api/curriculum/upload`): Students can share homework photos or PDFs in the live session; teachers/parents can add new files to the curriculum library using `ADMIN_UPLOAD_PASSCODE`.
+- **Read-only Google tools** (`POST /api/tools/:name`): Lets Dory read unread Gmail messages, Google Calendar events, and YouTube Analytics for your own channel via server-side OAuth 2.0.
 
 ## Quickstart
 
@@ -20,14 +22,18 @@ A real-time Egyptian Arabic voice assistant built with Vite, React, Remotion HUD
    ```bash
    npm run auth:google
    ```
-4. Start both the Hono server and Vite dev client:
+4. Index the official primary curriculum books:
+   ```bash
+   npm run curriculum:ingest
+   ```
+5. Start both the Hono server and Vite dev client:
    ```bash
    npm run dev
    ```
 
 ## Google tools setup
 
-Bakeeza uses read-only OAuth 2.0 credentials on the server (`googleapis`) so neither Google tokens nor your Gemini API key ever reach the browser.
+Dory uses read-only OAuth 2.0 credentials on the server (`googleapis`) so neither Google tokens nor your Gemini API key ever reach the browser.
 
 ### 1. Google Cloud Console steps
 
@@ -61,8 +67,6 @@ If your OAuth consent screen is in **Testing** status, Google expires refresh to
 ```bash
 npm run auth:google
 ```
-
-(Publishing the app to **In production** removes the 7-day expiry, though restricted scopes like Gmail require Google verification for external users.)
 
 ### 4. Scopes used (read-only)
 

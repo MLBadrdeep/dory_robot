@@ -8,14 +8,14 @@ export interface ScenePalette {
   readonly glow: Rgb;
 }
 
-/** Visual identity per state (design, not configuration). */
+/** Cheerful, bright storybook palettes per session state. */
 export const STATE_PALETTES: Readonly<Record<SessionStatus | 'muted', ScenePalette>> = {
-  idle: { core: [129, 140, 248], accent: [99, 102, 241], glow: [165, 180, 252] },
-  connecting: { core: [56, 189, 248], accent: [129, 140, 248], glow: [186, 230, 253] },
-  listening: { core: [34, 211, 238], accent: [45, 212, 191], glow: [165, 243, 252] },
-  speaking: { core: [217, 70, 239], accent: [168, 85, 247], glow: [245, 208, 254] },
-  error: { core: [244, 63, 94], accent: [249, 115, 22], glow: [254, 205, 211] },
-  muted: { core: [100, 116, 139], accent: [71, 85, 105], glow: [148, 163, 184] },
+  idle: { core: [29, 161, 242], accent: [46, 196, 182], glow: [125, 211, 252] },
+  connecting: { core: [255, 183, 3], accent: [29, 161, 242], glow: [254, 240, 138] },
+  listening: { core: [46, 196, 182], accent: [16, 185, 129], glow: [153, 246, 228] },
+  speaking: { core: [255, 107, 107], accent: [255, 159, 67], glow: [255, 204, 188] },
+  error: { core: [239, 68, 68], accent: [249, 115, 22], glow: [254, 202, 202] },
+  muted: { core: [148, 163, 184], accent: [100, 116, 139], glow: [203, 213, 225] },
 };
 
 export function paletteFor(status: SessionStatus, muted: boolean): ScenePalette {

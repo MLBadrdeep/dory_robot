@@ -1,20 +1,90 @@
+// shared/apiContract.ts
+var TOOL_NAMES = [
+  "get_unread_emails",
+  "get_calendar_events",
+  "get_youtube_analytics",
+  "search_curriculum"
+];
+var CURRICULUM_GRADES = [3, 4, 5, 6];
+var CURRICULUM_SUBJECTS = [
+  "arabic",
+  "math",
+  "science",
+  "social_studies",
+  "english",
+  "islamic",
+  "christian"
+];
+var CURRICULUM_GRADE_LABELS = {
+  3: "\u0627\u0644\u0635\u0641 \u0627\u0644\u062B\u0627\u0644\u062B \u0627\u0644\u0627\u0628\u062A\u062F\u0627\u0626\u064A",
+  4: "\u0627\u0644\u0635\u0641 \u0627\u0644\u0631\u0627\u0628\u0639 \u0627\u0644\u0627\u0628\u062A\u062F\u0627\u0626\u064A",
+  5: "\u0627\u0644\u0635\u0641 \u0627\u0644\u062E\u0627\u0645\u0633 \u0627\u0644\u0627\u0628\u062A\u062F\u0627\u0626\u064A",
+  6: "\u0627\u0644\u0635\u0641 \u0627\u0644\u0633\u0627\u062F\u0633 \u0627\u0644\u0627\u0628\u062A\u062F\u0627\u0626\u064A"
+};
+var CURRICULUM_SUBJECT_LABELS = {
+  arabic: "\u0627\u0644\u0644\u063A\u0629 \u0627\u0644\u0639\u0631\u0628\u064A\u0629",
+  math: "\u0627\u0644\u0631\u064A\u0627\u0636\u064A\u0627\u062A",
+  science: "\u0627\u0644\u0639\u0644\u0648\u0645",
+  social_studies: "\u0627\u0644\u062F\u0631\u0627\u0633\u0627\u062A \u0627\u0644\u0627\u062C\u062A\u0645\u0627\u0639\u064A\u0629",
+  english: "\u0627\u0644\u0644\u063A\u0629 \u0627\u0644\u0625\u0646\u062C\u0644\u064A\u0632\u064A\u0629",
+  islamic: "\u0627\u0644\u062A\u0631\u0628\u064A\u0629 \u0627\u0644\u062F\u064A\u0646\u064A\u0629 \u0627\u0644\u0625\u0633\u0644\u0627\u0645\u064A\u0629",
+  christian: "\u0627\u0644\u062A\u0631\u0628\u064A\u0629 \u0627\u0644\u062F\u064A\u0646\u064A\u0629 \u0627\u0644\u0645\u0633\u064A\u062D\u064A\u0629"
+};
+var UPLOAD_MIME_TYPES = [
+  "image/png",
+  "image/jpeg",
+  "image/webp",
+  "application/pdf",
+  "text/plain"
+];
+var API_ROUTES = {
+  health: "/api/health",
+  assistant: "/api/assistant",
+  token: "/api/token",
+  toolsBase: "/api/tools",
+  fileAnalyze: "/api/files/analyze",
+  curriculumUpload: "/api/curriculum/upload"
+};
+var ADMIN_PASSCODE_HEADER = "x-admin-passcode";
+
+// server/domain/curriculum.ts
+function isCurriculumGrade(value) {
+  return typeof value === "number" && CURRICULUM_GRADES.includes(value);
+}
+function isCurriculumSubject(value) {
+  return typeof value === "string" && CURRICULUM_SUBJECTS.includes(value);
+}
+function buildCurriculumFilter(grade, subject) {
+  const parts = [`grade = ${grade}`];
+  if (subject) {
+    parts.push(`subject = "${subject}"`);
+  }
+  return parts.join(" AND ");
+}
+function gradeInstruction(grade) {
+  return `\u0627\u0644\u0637\u0641\u0644 \u0627\u0644\u0644\u064A \u0628\u062A\u0643\u0644\u0645\u064A\u0647 (\u0648\u0644\u062F \u0623\u0648 \u0628\u0646\u062A) \u0641\u064A ${CURRICULUM_GRADE_LABELS[grade]} (\u0627\u0644\u0645\u0646\u0647\u062C \u0627\u0644\u0645\u0635\u0631\u064A). \u062D\u062F\u062F\u064A \u0645\u0646 \u0635\u0648\u062A\u0647 \u0648\u0643\u0644\u0627\u0645\u0647 \u0647\u0648 \u0648\u0644\u062F \u0648\u0644\u0627 \u0628\u0646\u062A \u0648\u0643\u0644\u0645\u064A\u0647 \u0628\u0627\u0644\u0635\u064A\u063A\u0629 \u0627\u0644\u0645\u0646\u0627\u0633\u0628\u0629 \u0644\u0633\u0646\u0647 \u0648\u0646\u0648\u0639\u0647\u060C \u0648\u0644\u0645\u0627 \u064A\u0633\u0623\u0644 \u0641\u064A \u0627\u0644\u0645\u0646\u0647\u062C \u0627\u0633\u062A\u062E\u062F\u0645\u064A \u0623\u062F\u0627\u0629 search_curriculum \u0628\u0627\u0644\u0635\u0641 ${grade}.`;
+}
+
 // server/application/issueLiveSession.ts
-function buildLiveTokenRequest(assistant, policy, now) {
+function buildLiveTokenRequest(assistant, policy, now, grade = null) {
   const at = (seconds) => new Date(now.getTime() + seconds * 1e3);
+  const systemInstruction = grade ? `${assistant.persona}
+
+${gradeInstruction(grade)}` : assistant.persona;
   return {
     model: policy.model,
     apiVersion: policy.apiVersion,
     uses: policy.tokenUses,
     expireTime: at(policy.sessionTtlSeconds),
     newSessionExpireTime: at(policy.newSessionWindowSeconds),
-    systemInstruction: assistant.persona,
+    systemInstruction,
     voiceName: assistant.voiceName,
     languageCode: assistant.languageCode
   };
 }
 function createIssueLiveSession(deps) {
-  return async () => {
-    const request = buildLiveTokenRequest(deps.assistant, deps.policy, deps.clock());
+  return async (grade = null) => {
+    const request = buildLiveTokenRequest(deps.assistant, deps.policy, deps.clock(), grade);
     const token = await deps.issuer.issue(request);
     return {
       token,
@@ -70,18 +140,43 @@ var GoogleUpstreamError = class extends Error {
     this.name = "GoogleUpstreamError";
   }
 };
-
-// shared/apiContract.ts
-var TOOL_NAMES = [
-  "get_unread_emails",
-  "get_calendar_events",
-  "get_youtube_analytics"
-];
-var API_ROUTES = {
-  health: "/api/health",
-  assistant: "/api/assistant",
-  token: "/api/token",
-  toolsBase: "/api/tools"
+var CurriculumNotConfiguredError = class extends Error {
+  constructor(message = "Curriculum library is not set up yet. Run `npm run curriculum:ingest` first.") {
+    super(message);
+    this.name = "CurriculumNotConfiguredError";
+  }
+};
+var GeminiUpstreamError = class extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "GeminiUpstreamError";
+  }
+};
+var InvalidRequestError = class extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "InvalidRequestError";
+  }
+};
+var FileTooLargeError = class extends Error {
+  maxBytes;
+  constructor(maxBytes) {
+    super(`File is too large. Maximum size is ${Math.floor(maxBytes / 1e6)} MB.`);
+    this.name = "FileTooLargeError";
+    this.maxBytes = maxBytes;
+  }
+};
+var UnsupportedFileTypeError = class extends Error {
+  constructor(mimeType) {
+    super(`Unsupported file type: ${mimeType || "unknown"}. Upload an image, PDF or text file.`);
+    this.name = "UnsupportedFileTypeError";
+  }
+};
+var UnauthorizedError = class extends Error {
+  constructor(message = "Wrong or missing teacher passcode.") {
+    super(message);
+    this.name = "UnauthorizedError";
+  }
 };
 
 // server/domain/googleTools.ts
@@ -240,6 +335,14 @@ var calendarEventsArgsSchema = z.object({
 var youtubeAnalyticsArgsSchema = z.object({
   period: z.enum(["7d", "28d", "90d"])
 });
+var MAX_QUESTION_CHARS = 500;
+var searchCurriculumArgsSchema = z.object({
+  question: z.string().trim().min(1).max(MAX_QUESTION_CHARS),
+  grade: z.coerce.number().int().refine((value) => CURRICULUM_GRADES.includes(value), {
+    message: "grade must be 3, 4, 5 or 6"
+  }).transform((value) => value),
+  subject: z.enum(CURRICULUM_SUBJECTS).optional()
+});
 function parseArgs(schema, rawArgs) {
   const normalized = rawArgs === void 0 || rawArgs === null ? {} : rawArgs;
   const result = schema.safeParse(normalized);
@@ -291,23 +394,289 @@ function createRunTool(deps) {
           ...shapeYouTubeAnalytics(raw, deps.limits)
         };
       }
+      case "search_curriculum": {
+        const args = parseArgs(searchCurriculumArgsSchema, rawArgs);
+        const result = await deps.curriculum.search(
+          args.subject ? { question: args.question, grade: args.grade, subject: args.subject } : { question: args.question, grade: args.grade }
+        );
+        return {
+          grade: args.grade,
+          subject: args.subject ?? null,
+          answer: result.answer,
+          sources: result.sources
+        };
+      }
     }
   };
 }
 
+// server/application/uploads.ts
+import { timingSafeEqual } from "node:crypto";
+var MAX_FILE_NAME_CHARS = 120;
+var MAX_TITLE_CHARS = 80;
+function validateUpload(file, maxBytes) {
+  if (file.bytes.byteLength === 0) {
+    throw new InvalidRequestError("The uploaded file is empty.");
+  }
+  if (file.bytes.byteLength > maxBytes) {
+    throw new FileTooLargeError(maxBytes);
+  }
+  const mimeType = file.mimeType.split(";")[0]?.trim().toLowerCase() ?? "";
+  if (!UPLOAD_MIME_TYPES.includes(mimeType)) {
+    throw new UnsupportedFileTypeError(mimeType);
+  }
+  const fileName = file.fileName.trim().slice(0, MAX_FILE_NAME_CHARS) || "upload";
+  return { fileName, mimeType, bytes: file.bytes };
+}
+function parseOptionalGrade(raw) {
+  if (raw === void 0 || raw === null || raw === "") {
+    return null;
+  }
+  const value = typeof raw === "string" ? Number(raw) : raw;
+  if (!isCurriculumGrade(value)) {
+    throw new InvalidRequestError("grade must be 3, 4, 5 or 6.");
+  }
+  return value;
+}
+function passcodeMatches(expected, provided) {
+  const a = Buffer.from(expected, "utf8");
+  const b = Buffer.from(provided, "utf8");
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+function createAnalyzeUpload(deps) {
+  return async (file, rawGrade) => {
+    const grade = parseOptionalGrade(rawGrade);
+    const valid = validateUpload(file, deps.maxBytes);
+    const content = await deps.analyzer.analyze(valid, grade);
+    return { fileName: valid.fileName, content };
+  };
+}
+function createAddCurriculumDocument(deps) {
+  return async (input) => {
+    if (!input.passcode || !passcodeMatches(deps.adminPasscode, input.passcode)) {
+      throw new UnauthorizedError();
+    }
+    const grade = parseOptionalGrade(input.grade);
+    if (!grade) {
+      throw new InvalidRequestError("grade is required (3, 4, 5 or 6).");
+    }
+    if (!isCurriculumSubject(input.subject)) {
+      throw new InvalidRequestError("subject is required.");
+    }
+    const subject = input.subject;
+    const valid = validateUpload(input.file, deps.maxBytes);
+    const title = typeof input.title === "string" && input.title.trim() ? input.title.trim().slice(0, MAX_TITLE_CHARS) : valid.fileName.replace(/\.[^.]+$/, "");
+    const displayName = `teacher: ${title} (${CURRICULUM_GRADE_LABELS[grade]} - ${CURRICULUM_SUBJECT_LABELS[subject]})`;
+    await deps.library.addDocument({ file: valid, displayName, grade, subject });
+    return { displayName, grade, subject };
+  };
+}
+
 // server/domain/assistant.ts
-function toPublicProfile(profile, audio) {
+function toPublicProfile(profile, audio, uploadMaxBytes) {
   return {
     name: profile.name,
     tagline: profile.tagline,
     languageCode: profile.languageCode,
-    audio: { ...audio }
+    audio: { ...audio },
+    uploadMaxBytes
+  };
+}
+
+// server/infrastructure/gemini/curriculumAdapter.ts
+import { GoogleGenAI } from "@google/genai";
+
+// server/infrastructure/gemini/fileSearchUpload.ts
+var POLL_INTERVAL_MS = 3e3;
+var MAX_WAIT_MS = 5 * 6e4;
+var sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+async function uploadToFileSearchStore(ai, params) {
+  const blob = new Blob([params.bytes], { type: params.mimeType });
+  let operation = await ai.fileSearchStores.uploadToFileSearchStore({
+    file: blob,
+    fileSearchStoreName: params.storeName,
+    config: {
+      mimeType: params.mimeType,
+      displayName: params.displayName,
+      customMetadata: [...params.customMetadata]
+    }
+  });
+  const deadline = Date.now() + (params.maxWaitMs ?? MAX_WAIT_MS);
+  while (!operation.done) {
+    if (Date.now() > deadline) {
+      throw new GeminiUpstreamError(`Indexing "${params.displayName}" did not finish in time.`);
+    }
+    await sleep(POLL_INTERVAL_MS);
+    operation = await ai.operations.get({ operation });
+  }
+  if (operation.error) {
+    const message = typeof operation.error.message === "string" ? operation.error.message : "unknown error";
+    throw new GeminiUpstreamError(`Indexing "${params.displayName}" failed: ${message}`);
+  }
+  return operation.response?.documentName ?? null;
+}
+
+// server/infrastructure/gemini/curriculumAdapter.ts
+var MAX_SOURCES = 3;
+var TOP_K = 6;
+var SEARCH_INSTRUCTION = [
+  "\u0625\u0646\u062A \u0645\u0633\u0627\u0639\u062F \u0628\u064A\u062F\u0648\u0651\u0631 \u0641\u064A \u0643\u062A\u0628 \u0648\u0632\u0627\u0631\u0629 \u0627\u0644\u062A\u0631\u0628\u064A\u0629 \u0648\u0627\u0644\u062A\u0639\u0644\u064A\u0645 \u0627\u0644\u0645\u0635\u0631\u064A\u0629 \u0644\u0644\u0645\u0631\u062D\u0644\u0629 \u0627\u0644\u0627\u0628\u062A\u062F\u0627\u0626\u064A\u0629.",
+  "\u062C\u0627\u0648\u0628 \u0639\u0644\u0649 \u0633\u0624\u0627\u0644 \u0627\u0644\u0637\u0627\u0644\u0628 \u0645\u0646 \u0627\u0644\u0643\u062A\u0628 \u0627\u0644\u0645\u0633\u062A\u0631\u062C\u0639\u0629 \u0628\u0633\u060C \u0648\u0628\u0644\u063A\u0629 \u0639\u0631\u0628\u064A\u0629 \u0628\u0633\u064A\u0637\u0629 \u062A\u0646\u0627\u0633\u0628 \u0637\u0641\u0644.",
+  "\u0627\u0643\u062A\u0628 \u0627\u0644\u0625\u062C\u0627\u0628\u0629 \u0641\u064A 3 \u0644\u0640 6 \u062C\u0645\u0644 \u0642\u0635\u064A\u0631\u0629\u060C \u0648\u0627\u0630\u0643\u0631 \u0627\u0644\u062F\u0631\u0633 \u0623\u0648 \u0627\u0644\u0648\u062D\u062F\u0629 \u0644\u0648 \u0628\u0627\u064A\u0646\u0629 \u0641\u064A \u0627\u0644\u0646\u0635.",
+  "\u0644\u0648 \u0627\u0644\u0625\u062C\u0627\u0628\u0629 \u0645\u0634 \u0645\u0648\u062C\u0648\u062F\u0629 \u0641\u064A \u0627\u0644\u0643\u062A\u0628 \u0627\u0644\u0645\u0633\u062A\u0631\u062C\u0639\u0629 \u0642\u0648\u0644 \u0628\u0648\u0636\u0648\u062D: \xAB\u0645\u0634 \u0644\u0627\u0642\u064A \u062F\u0647 \u0641\u064A \u0643\u062A\u0627\u0628 \u0627\u0644\u0648\u0632\u0627\u0631\u0629\xBB.",
+  "\u0645\u0627 \u062A\u062E\u062A\u0631\u0639\u0634 \u0645\u0639\u0644\u0648\u0645\u0627\u062A\u060C \u0648\u0645\u0627 \u062A\u0643\u062A\u0628\u0634 \u0631\u0645\u0648\u0632 \u0648\u0644\u0627 markdown."
+].join("\n");
+function metadataValue(chunk, key) {
+  const entry = chunk.retrievedContext?.customMetadata?.find((item) => item.key === key);
+  return entry?.stringValue ?? entry?.numericValue;
+}
+function toCurriculumSources(chunks) {
+  const sources = [];
+  const seen = /* @__PURE__ */ new Set();
+  for (const chunk of chunks ?? []) {
+    const context = chunk.retrievedContext;
+    if (!context) {
+      continue;
+    }
+    const rawGrade = metadataValue(chunk, "grade");
+    const rawSubject = metadataValue(chunk, "subject");
+    const grade = isCurriculumGrade(Number(rawGrade)) ? Number(rawGrade) : null;
+    const subject = isCurriculumSubject(rawSubject) ? rawSubject : null;
+    const title = grade && subject ? `\u0643\u062A\u0627\u0628 ${CURRICULUM_SUBJECT_LABELS[subject]} - ${CURRICULUM_GRADE_LABELS[grade]}` : context.title ?? "\u0643\u062A\u0627\u0628 \u0627\u0644\u0648\u0632\u0627\u0631\u0629";
+    const page = typeof context.pageNumber === "number" ? context.pageNumber : null;
+    const key = `${title}|${page ?? ""}`;
+    if (seen.has(key)) {
+      continue;
+    }
+    seen.add(key);
+    sources.push({ title, grade, subject, page });
+    if (sources.length >= MAX_SOURCES) {
+      break;
+    }
+  }
+  return sources;
+}
+function createCurriculumSearcher(config) {
+  const ai = new GoogleGenAI({ apiKey: config.apiKey });
+  return {
+    async search({ question, grade, subject }) {
+      if (!config.storeName) {
+        throw new CurriculumNotConfiguredError();
+      }
+      const scope = subject ? `${CURRICULUM_GRADE_LABELS[grade]} - \u0645\u0627\u062F\u0629 ${CURRICULUM_SUBJECT_LABELS[subject]}` : CURRICULUM_GRADE_LABELS[grade];
+      try {
+        const response = await ai.models.generateContent({
+          model: config.model,
+          contents: `\u0627\u0644\u0635\u0641 \u0648\u0627\u0644\u0645\u0627\u062F\u0629: ${scope}
+\u0633\u0624\u0627\u0644 \u0627\u0644\u0637\u0627\u0644\u0628: ${question}`,
+          config: {
+            systemInstruction: SEARCH_INSTRUCTION,
+            tools: [
+              {
+                fileSearch: {
+                  fileSearchStoreNames: [config.storeName],
+                  metadataFilter: buildCurriculumFilter(grade, subject),
+                  topK: TOP_K
+                }
+              }
+            ]
+          }
+        });
+        const answer = response.text?.trim() ?? "";
+        const sources = toCurriculumSources(response.candidates?.[0]?.groundingMetadata?.groundingChunks);
+        return {
+          answer: answer || "\u0645\u0634 \u0644\u0627\u0642\u064A \u062F\u0647 \u0641\u064A \u0643\u062A\u0627\u0628 \u0627\u0644\u0648\u0632\u0627\u0631\u0629.",
+          sources
+        };
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "Curriculum search failed.";
+        throw new GeminiUpstreamError(`Curriculum search error: ${message}`);
+      }
+    }
+  };
+}
+function createCurriculumLibrary(config) {
+  const ai = new GoogleGenAI({ apiKey: config.apiKey });
+  return {
+    async addDocument({ file, displayName, grade, subject }) {
+      if (!config.storeName) {
+        throw new CurriculumNotConfiguredError();
+      }
+      try {
+        await uploadToFileSearchStore(ai, {
+          storeName: config.storeName,
+          bytes: file.bytes,
+          mimeType: file.mimeType,
+          displayName,
+          customMetadata: [
+            { key: "grade", numericValue: grade },
+            { key: "subject", stringValue: subject },
+            { key: "source", stringValue: "teacher" }
+          ],
+          maxWaitMs: 6e4
+        });
+      } catch (error) {
+        if (error instanceof GeminiUpstreamError) {
+          throw error;
+        }
+        const message = error instanceof Error ? error.message : "Upload failed.";
+        throw new GeminiUpstreamError(`Curriculum upload error: ${message}`);
+      }
+    }
+  };
+}
+
+// server/infrastructure/gemini/fileAnalyzerAdapter.ts
+import { GoogleGenAI as GoogleGenAI2 } from "@google/genai";
+var MAX_CONTENT_CHARS = 4e3;
+var ANALYSIS_INSTRUCTION = [
+  "\u0625\u0646\u062A \u0628\u062A\u0633\u0627\u0639\u062F \u0645\u062F\u0631\u0651\u0633\u0629 \u0627\u0628\u062A\u062F\u0627\u0626\u064A \u062A\u0641\u0647\u0645 \u0645\u0644\u0641 \u0631\u0641\u0639\u0647 \u0637\u0627\u0644\u0628 (\u0635\u0648\u0631\u0629 \u0648\u0627\u062C\u0628\u060C \u0635\u0641\u062D\u0629 \u0645\u0646 \u0643\u062A\u0627\u0628\u060C \u0648\u0631\u0642\u0629 \u0627\u0645\u062A\u062D\u0627\u0646\u060C \u0623\u0648 PDF).",
+  "\u0627\u0643\u062A\u0628 \u0628\u0627\u0644\u062A\u0631\u062A\u064A\u0628:",
+  "1) \u0646\u0648\u0639 \u0627\u0644\u0645\u0644\u0641 \u0648\u0627\u0644\u0645\u0627\u062F\u0629 \u0627\u0644\u0644\u064A \u0628\u0627\u064A\u0646\u0629.",
+  "2) \u0627\u0644\u0646\u0635 \u0623\u0648 \u0627\u0644\u0623\u0633\u0626\u0644\u0629 \u0627\u0644\u0645\u0648\u062C\u0648\u062F\u0629 \u0641\u064A\u0647 \u0628\u0627\u0644\u0638\u0628\u0637 \u0632\u064A \u0645\u0627 \u0647\u064A (\u0644\u0648 \u0637\u0648\u064A\u0644 \u0644\u062E\u0651\u0635\u0647 \u0641\u064A \u0646\u0642\u0627\u0637).",
+  "3) \u0623\u064A \u0631\u0633\u0648\u0645\u0627\u062A \u0623\u0648 \u0623\u0634\u0643\u0627\u0644 \u0645\u0647\u0645\u0629 \u0644\u0644\u0641\u0647\u0645 \u0641\u064A \u062C\u0645\u0644\u0629 \u0648\u0627\u062D\u062F\u0629.",
+  "\u0645\u0627 \u062A\u062D\u0644\u0651\u0634 \u0627\u0644\u0623\u0633\u0626\u0644\u0629. \u0644\u0648 \u0627\u0644\u0645\u062D\u062A\u0648\u0649 \u063A\u064A\u0631 \u0644\u0627\u0626\u0642 \u0644\u0644\u0623\u0637\u0641\u0627\u0644 \u0627\u0643\u062A\u0628 \xAB\u0645\u062D\u062A\u0648\u0649 \u063A\u064A\u0631 \u0645\u0646\u0627\u0633\u0628\xBB \u0628\u0633.",
+  "\u0627\u0643\u062A\u0628 \u0646\u0635 \u0639\u0627\u062F\u064A \u0645\u0646 \u063A\u064A\u0631 markdown."
+].join("\n");
+function createFileAnalyzer(config) {
+  const ai = new GoogleGenAI2({ apiKey: config.apiKey });
+  return {
+    async analyze(file, grade) {
+      const gradeLine = grade ? `\u0627\u0644\u0637\u0627\u0644\u0628 \u0641\u064A ${CURRICULUM_GRADE_LABELS[grade]}.` : "";
+      try {
+        const response = await ai.models.generateContent({
+          model: config.model,
+          contents: [
+            {
+              role: "user",
+              parts: [
+                { inlineData: { mimeType: file.mimeType, data: Buffer.from(file.bytes).toString("base64") } },
+                { text: `${gradeLine}
+\u0627\u0633\u0645 \u0627\u0644\u0645\u0644\u0641: ${file.fileName}` }
+              ]
+            }
+          ],
+          config: { systemInstruction: ANALYSIS_INSTRUCTION }
+        });
+        const text = response.text?.trim();
+        if (!text) {
+          throw new GeminiUpstreamError("The file could not be read.");
+        }
+        return text.length > MAX_CONTENT_CHARS ? `${text.slice(0, MAX_CONTENT_CHARS)}\u2026` : text;
+      } catch (error) {
+        if (error instanceof GeminiUpstreamError) {
+          throw error;
+        }
+        const message = error instanceof Error ? error.message : "File analysis failed.";
+        throw new GeminiUpstreamError(`File analysis error: ${message}`);
+      }
+    }
   };
 }
 
 // server/infrastructure/gemini/geminiTokenIssuer.ts
-import { GoogleGenAI, Modality, Type } from "@google/genai";
-var BAKEEZA_TOOL_DECLARATIONS = [
+import { GoogleGenAI as GoogleGenAI3, Modality, Type } from "@google/genai";
+var DORY_TOOL_DECLARATIONS = [
   {
     name: "get_unread_emails",
     description: "Reads the latest unread emails from the user Gmail inbox (sender, subject, one-line snippet, received time).",
@@ -350,12 +719,35 @@ var BAKEEZA_TOOL_DECLARATIONS = [
       },
       required: ["period"]
     }
+  },
+  {
+    name: "search_curriculum",
+    description: "Searches the official Egyptian Ministry of Education primary textbooks (grades 3-6: Arabic, math, science, social studies, English, Islamic and Christian religious education) and returns a short grounded answer with the book it came from. Use it for any lesson, homework or study question before answering.",
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        question: {
+          type: Type.STRING,
+          description: "The student question, rewritten clearly in Arabic."
+        },
+        grade: {
+          type: Type.INTEGER,
+          description: "Student primary grade: 3, 4, 5 or 6."
+        },
+        subject: {
+          type: Type.STRING,
+          enum: ["arabic", "math", "science", "social_studies", "english", "islamic", "christian"],
+          description: "Optional subject to narrow the search when it is clear from the question."
+        }
+      },
+      required: ["question", "grade"]
+    }
   }
 ];
 function createGeminiTokenIssuer(apiKey) {
   return {
     async issue(request) {
-      const ai = new GoogleGenAI({ apiKey, httpOptions: { apiVersion: request.apiVersion } });
+      const ai = new GoogleGenAI3({ apiKey, httpOptions: { apiVersion: request.apiVersion } });
       const authToken = await ai.authTokens.create({
         config: {
           uses: request.uses,
@@ -370,7 +762,7 @@ function createGeminiTokenIssuer(apiKey) {
                 languageCode: request.languageCode,
                 voiceConfig: { prebuiltVoiceConfig: { voiceName: request.voiceName } }
               },
-              tools: [{ functionDeclarations: BAKEEZA_TOOL_DECLARATIONS }]
+              tools: [{ functionDeclarations: DORY_TOOL_DECLARATIONS }]
             }
           }
         }
@@ -569,14 +961,76 @@ var SECRET_PATTERN = /(AIza[0-9A-Za-z_-]+|ya29\.[0-9A-Za-z._-]+|1\/\/[0-9A-Za-z.
 function redactSecrets(message) {
   return message.replace(SECRET_PATTERN, "[REDACTED]");
 }
+async function readUpload(c) {
+  let body;
+  try {
+    body = await c.req.parseBody();
+  } catch {
+    throw new InvalidRequestError('Request must be multipart/form-data with a "file" field.');
+  }
+  const rawFile = body.file;
+  if (!(rawFile instanceof File)) {
+    throw new InvalidRequestError('Missing "file" field.');
+  }
+  const fields = {};
+  for (const [key, value] of Object.entries(body)) {
+    if (typeof value === "string") {
+      fields[key] = value;
+    }
+  }
+  return {
+    file: {
+      fileName: rawFile.name,
+      mimeType: rawFile.type,
+      bytes: new Uint8Array(await rawFile.arrayBuffer())
+    },
+    fields
+  };
+}
 function createHttpApp(deps) {
   const app = new Hono();
+  const fail = (c, error, context, fallback) => {
+    if (error instanceof InvalidRequestError || error instanceof InvalidToolArgsError) {
+      return c.json({ error: error.message }, 400);
+    }
+    if (error instanceof UnauthorizedError || error instanceof GoogleAuthMissingError) {
+      return c.json({ error: error.message }, 401);
+    }
+    if (error instanceof UnknownToolError) {
+      return c.json({ error: error.message }, 404);
+    }
+    if (error instanceof FileTooLargeError) {
+      return c.json({ error: error.message }, 413);
+    }
+    if (error instanceof UnsupportedFileTypeError) {
+      return c.json({ error: error.message }, 415);
+    }
+    if (error instanceof CurriculumNotConfiguredError) {
+      return c.json({ error: error.message }, 503);
+    }
+    const message = error instanceof Error ? error.message : String(error);
+    deps.logError(`${context}: ${redactSecrets(message)}`);
+    return c.json({ error: fallback }, 502);
+  };
   app.use("/api/*", cors());
   app.get(API_ROUTES.health, (c) => c.json({ status: "ok" }));
   app.get(API_ROUTES.assistant, (c) => c.json(deps.publicProfile));
   app.post(API_ROUTES.token, async (c) => {
+    let grade = null;
+    const rawBody = await c.req.text();
+    if (rawBody.trim().length > 0) {
+      try {
+        const parsed = JSON.parse(rawBody);
+        grade = deps.parseGrade(parsed?.grade);
+      } catch (error) {
+        if (error instanceof InvalidRequestError) {
+          return c.json({ error: error.message }, 400);
+        }
+        return c.json({ error: "Request body must be valid JSON." }, 400);
+      }
+    }
     try {
-      return c.json(await deps.issueLiveSession(), 200);
+      return c.json(await deps.issueLiveSession(grade), 200);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       deps.logError(`Failed to issue live session token: ${redactSecrets(message)}`);
@@ -598,18 +1052,35 @@ function createHttpApp(deps) {
       const result = await deps.runTool(toolName, rawArgs);
       return c.json(result, 200);
     } catch (error) {
-      if (error instanceof UnknownToolError) {
-        return c.json({ error: error.message }, 404);
-      }
-      if (error instanceof InvalidToolArgsError) {
-        return c.json({ error: error.message }, 400);
-      }
-      if (error instanceof GoogleAuthMissingError) {
-        return c.json({ error: error.message }, 401);
-      }
-      const message = error instanceof Error ? error.message : String(error);
-      deps.logError(`Google tool "${toolName}" failed: ${redactSecrets(message)}`);
-      return c.json({ error: "Google service request failed." }, 502);
+      const fallback = toolName === "search_curriculum" ? "Curriculum search failed." : "Google service request failed.";
+      return fail(c, error, `Tool "${toolName}" failed`, fallback);
+    }
+  });
+  app.post(API_ROUTES.fileAnalyze, async (c) => {
+    try {
+      const { file, fields } = await readUpload(c);
+      return c.json(await deps.analyzeUpload(file, fields.grade), 200);
+    } catch (error) {
+      return fail(c, error, "File analysis failed", "Could not read the file.");
+    }
+  });
+  app.post(API_ROUTES.curriculumUpload, async (c) => {
+    const passcode = c.req.header(ADMIN_PASSCODE_HEADER) ?? "";
+    if (!passcode) {
+      return c.json({ error: new UnauthorizedError().message }, 401);
+    }
+    try {
+      const { file, fields } = await readUpload(c);
+      const result = await deps.addCurriculumDocument({
+        passcode,
+        file,
+        grade: fields.grade,
+        subject: fields.subject,
+        title: fields.title
+      });
+      return c.json(result, 200);
+    } catch (error) {
+      return fail(c, error, "Curriculum upload failed", "Could not add the file to the curriculum.");
     }
   });
   app.all("/api/*", (c) => c.json({ error: "Not found" }, 404));
@@ -628,7 +1099,7 @@ function createHttpApp(deps) {
 }
 
 // server/createApp.ts
-function createBakeezaApp(config) {
+function createDoryApp(config) {
   const clock = () => /* @__PURE__ */ new Date();
   const getGoogleAuth = createGoogleAuthClient(config.google);
   const client = config.client.mode === "dev" ? { mode: "dev", devUrl: config.client.devUrl } : { mode: "static", distDir: config.client.distDir };
@@ -643,10 +1114,28 @@ function createBakeezaApp(config) {
       gmail: createGmailAdapter(getGoogleAuth),
       calendar: createCalendarAdapter(getGoogleAuth),
       youtube: createYouTubeAnalyticsAdapter(getGoogleAuth),
+      curriculum: createCurriculumSearcher({
+        apiKey: config.geminiApiKey,
+        model: config.curriculum.model,
+        storeName: config.curriculum.storeName
+      }),
       clock,
       limits: config.tools
     }),
-    publicProfile: toPublicProfile(config.assistant, config.audio),
+    analyzeUpload: createAnalyzeUpload({
+      analyzer: createFileAnalyzer({ apiKey: config.geminiApiKey, model: config.uploads.analysisModel }),
+      maxBytes: config.uploads.maxBytes
+    }),
+    addCurriculumDocument: createAddCurriculumDocument({
+      library: createCurriculumLibrary({
+        apiKey: config.geminiApiKey,
+        storeName: config.curriculum.storeName
+      }),
+      maxBytes: config.uploads.maxBytes,
+      adminPasscode: config.uploads.adminPasscode
+    }),
+    parseGrade: parseOptionalGrade,
+    publicProfile: toPublicProfile(config.assistant, config.audio, config.uploads.maxBytes),
     client,
     logError: (message) => console.error(`[${config.assistant.name}] ${message}`)
   });
@@ -658,6 +1147,8 @@ var LIVE_API_VERSIONS = ["v1alpha", "v1beta"];
 
 // server/infrastructure/config/serverConfig.ts
 var CLIENT_MODES = ["dev", "static"];
+var ADMIN_PASSCODE_PLACEHOLDER = "your_admin_upload_passcode_here";
+var ADMIN_PASSCODE_MIN_LENGTH = 12;
 function isValidTimeZone(timeZone) {
   try {
     Intl.DateTimeFormat(void 0, { timeZone });
@@ -709,6 +1200,19 @@ function loadServerConfig(env) {
   }
   const rawRefreshToken = env.GOOGLE_OAUTH_REFRESH_TOKEN?.trim();
   const refreshToken = rawRefreshToken ? rawRefreshToken : null;
+  const rawStoreName = env.CURRICULUM_FILE_SEARCH_STORE?.trim();
+  const curriculumStoreName = rawStoreName ? rawStoreName : null;
+  if (curriculumStoreName && !curriculumStoreName.startsWith("fileSearchStores/")) {
+    problems.push(
+      `CURRICULUM_FILE_SEARCH_STORE must look like fileSearchStores/<id> (got "${curriculumStoreName}")`
+    );
+  }
+  const adminPasscode = text("ADMIN_UPLOAD_PASSCODE");
+  if (adminPasscode === ADMIN_PASSCODE_PLACEHOLDER) {
+    problems.push("ADMIN_UPLOAD_PASSCODE still has the placeholder value");
+  } else if (adminPasscode && adminPasscode.length < ADMIN_PASSCODE_MIN_LENGTH) {
+    problems.push(`ADMIN_UPLOAD_PASSCODE must be at least ${ADMIN_PASSCODE_MIN_LENGTH} characters`);
+  }
   const timezone = text("APP_TIMEZONE");
   if (timezone && !isValidTimeZone(timezone)) {
     problems.push(`APP_TIMEZONE must be a valid IANA timezone (got "${timezone}")`);
@@ -754,6 +1258,15 @@ function loadServerConfig(env) {
       maxCalendarEvents: positiveInt("TOOLS_MAX_CALENDAR_EVENTS"),
       maxYouTubeTopVideos: positiveInt("TOOLS_MAX_YOUTUBE_TOP_VIDEOS"),
       snippetMaxChars: positiveInt("TOOLS_SNIPPET_MAX_CHARS")
+    },
+    curriculum: {
+      storeName: curriculumStoreName,
+      model: text("CURRICULUM_MODEL")
+    },
+    uploads: {
+      analysisModel: text("FILE_ANALYSIS_MODEL"),
+      maxBytes: positiveInt("UPLOAD_MAX_BYTES"),
+      adminPasscode
     }
   };
   if (problems.length > 0) {
@@ -767,7 +1280,7 @@ var cachedApp = null;
 function getApp() {
   if (!cachedApp) {
     const config = loadServerConfig(process.env);
-    cachedApp = createBakeezaApp(config).app;
+    cachedApp = createDoryApp(config).app;
   }
   return cachedApp;
 }
@@ -795,11 +1308,11 @@ var vercelHandler_default = {
       return await getApp().fetch(normalizeApiRequest(request));
     } catch (error) {
       if (error instanceof ConfigError) {
-        console.error(`[Bakeeza] ${error.message}`);
+        console.error(`[Dory] ${error.message}`);
         return Response.json({ error: "Server configuration is incomplete." }, { status: 500 });
       }
       const message = error instanceof Error ? error.message : String(error);
-      console.error(`[Bakeeza] Unhandled API error: ${message}`);
+      console.error(`[Dory] Unhandled API error: ${message}`);
       return Response.json({ error: "Internal server error." }, { status: 500 });
     }
   }

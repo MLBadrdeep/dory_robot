@@ -1,0 +1,1 @@
+Vendor subset from https://github.com/m5stack/StackChan-BSP at commit 8d4d6fc3b7a6be379c6317c45a02a30bff8c492e. Original file notices retained. SCSerial.cpp UART clock constant changed from UART_SCLK_DEFAULT to UART_SCLK_APB for Arduino ESP32 2.0.17 / ESP-IDF 4.4.7. No servo protocol changes.

@@ -4,9 +4,9 @@ import type { LiveSessionPolicy, LiveTokenRequest } from '../domain/liveSession.
 import { buildLiveTokenRequest, createIssueLiveSession } from './issueLiveSession.ts';
 
 const assistant: AssistantProfile = {
-  name: 'Bakeeza',
+  name: 'دوري',
   tagline: 'tagline',
-  persona: 'إنتي بكيزة.',
+  persona: 'إنتي دوري.',
   voiceName: 'Aoede',
   languageCode: 'ar',
 };
@@ -31,7 +31,7 @@ describe('buildLiveTokenRequest', () => {
       uses: 1,
       expireTime: new Date('2026-12-05T10:30:00.000Z'),
       newSessionExpireTime: new Date('2026-12-05T10:01:00.000Z'),
-      systemInstruction: 'إنتي بكيزة.',
+      systemInstruction: 'إنتي دوري.',
       voiceName: 'Aoede',
       languageCode: 'ar',
     });
@@ -42,6 +42,14 @@ describe('buildLiveTokenRequest', () => {
     buildLiveTokenRequest(assistant, policy, now);
 
     expect(now.toISOString()).toBe(NOW.toISOString());
+  });
+
+  it('appends the student grade to the locked system instruction', () => {
+    const request = buildLiveTokenRequest(assistant, policy, NOW, 5);
+
+    expect(request.systemInstruction.startsWith('إنتي دوري.\n\n')).toBe(true);
+    expect(request.systemInstruction).toContain('الصف الخامس الابتدائي');
+    expect(request.systemInstruction).toContain('search_curriculum');
   });
 });
 

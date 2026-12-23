@@ -10,9 +10,9 @@ const VALID_ENV: EnvSource = {
   GOOGLE_OAUTH_CLIENT_SECRET: 'test-client-secret',
   GOOGLE_OAUTH_REFRESH_TOKEN: '',
   GOOGLE_OAUTH_REDIRECT_PORT: '8788',
-  ASSISTANT_NAME: 'Bakeeza',
+  ASSISTANT_NAME: 'دوري',
   ASSISTANT_TAGLINE: 'مساعدتك المصرية',
-  ASSISTANT_PERSONA: 'إنتي بكيزة.\nاتكلمي مصري.',
+  ASSISTANT_PERSONA: 'إنتي دوري.\nاتكلمي مصري.',
   ASSISTANT_VOICE: 'Aoede',
   ASSISTANT_LANGUAGE_CODE: 'ar',
   GEMINI_LIVE_MODEL: 'gemini-3.8-live',
@@ -33,9 +33,15 @@ const VALID_ENV: EnvSource = {
   TOOLS_MAX_CALENDAR_EVENTS: '10',
   TOOLS_MAX_YOUTUBE_TOP_VIDEOS: '5',
   TOOLS_SNIPPET_MAX_CHARS: '140',
+  CURRICULUM_MODEL: 'gemini-3.8-flash',
+  CURRICULUM_FILE_SEARCH_STORE: '',
+  FILE_ANALYSIS_MODEL: 'gemini-3.8-flash',
+  UPLOAD_MAX_BYTES: '4000000',
+  ADMIN_UPLOAD_PASSCODE: 'test-passcode-123456',
 };
 
-const REQUIRED_KEY_COUNT = Object.keys(VALID_ENV).length - 1; // GOOGLE_OAUTH_REFRESH_TOKEN is optional until auth
+// GOOGLE_OAUTH_REFRESH_TOKEN and CURRICULUM_FILE_SEARCH_STORE are optional until set up.
+const REQUIRED_KEY_COUNT = Object.keys(VALID_ENV).length - 2;
 
 function expectProblems(env: EnvSource): readonly string[] {
   try {
@@ -55,9 +61,9 @@ describe('loadServerConfig', () => {
     });
 
     expect(config.assistant).toEqual({
-      name: 'Bakeeza',
+      name: 'دوري',
       tagline: 'مساعدتك المصرية',
-      persona: 'إنتي بكيزة.\nاتكلمي مصري.',
+      persona: 'إنتي دوري.\nاتكلمي مصري.',
       voiceName: 'Aoede',
       languageCode: 'ar',
     });
@@ -84,6 +90,31 @@ describe('loadServerConfig', () => {
       maxYouTubeTopVideos: 5,
       snippetMaxChars: 140,
     });
+    expect(config.curriculum).toEqual({ storeName: null, model: 'gemini-3.8-flash' });
+    expect(config.uploads).toEqual({
+      analysisModel: 'gemini-3.8-flash',
+      maxBytes: 4000000,
+      adminPasscode: 'test-passcode-123456',
+    });
+  });
+
+  it('accepts a File Search store name and rejects malformed ones', () => {
+    expect(
+      loadServerConfig({ ...VALID_ENV, CURRICULUM_FILE_SEARCH_STORE: 'fileSearchStores/abc-123' }).curriculum
+        .storeName,
+    ).toBe('fileSearchStores/abc-123');
+    expect(expectProblems({ ...VALID_ENV, CURRICULUM_FILE_SEARCH_STORE: 'abc' })).toEqual([
+      'CURRICULUM_FILE_SEARCH_STORE must look like fileSearchStores/<id> (got "abc")',
+    ]);
+  });
+
+  it('requires a strong, non-placeholder ADMIN_UPLOAD_PASSCODE', () => {
+    expect(expectProblems({ ...VALID_ENV, ADMIN_UPLOAD_PASSCODE: 'short' })).toEqual([
+      'ADMIN_UPLOAD_PASSCODE must be at least 12 characters',
+    ]);
+    expect(
+      expectProblems({ ...VALID_ENV, ADMIN_UPLOAD_PASSCODE: 'your_admin_upload_passcode_here' }),
+    ).toEqual(['ADMIN_UPLOAD_PASSCODE still has the placeholder value']);
   });
 
   it('allows GOOGLE_OAUTH_REFRESH_TOKEN to be omitted or blank before auth', () => {
@@ -168,6 +199,7 @@ describe('loadServerConfig', () => {
       'GEMINI_API_KEY still has the placeholder value',
       'GOOGLE_OAUTH_CLIENT_ID still has the placeholder value',
       'GOOGLE_OAUTH_CLIENT_SECRET still has the placeholder value',
+      'ADMIN_UPLOAD_PASSCODE still has the placeholder value',
     ]);
   });
 });

@@ -3,7 +3,7 @@ import type { LiveTokenIssuer } from '../../application/ports.ts';
 import { TokenIssuerError } from '../../domain/errors.ts';
 import type { LiveTokenRequest } from '../../domain/liveSession.ts';
 
-export const BAKEEZA_TOOL_DECLARATIONS: FunctionDeclaration[] = [
+export const DORY_TOOL_DECLARATIONS: FunctionDeclaration[] = [
   {
     name: 'get_unread_emails',
     description:
@@ -50,6 +50,30 @@ export const BAKEEZA_TOOL_DECLARATIONS: FunctionDeclaration[] = [
       required: ['period'],
     },
   },
+  {
+    name: 'search_curriculum',
+    description:
+      'Searches the official Egyptian Ministry of Education primary textbooks (grades 3-6: Arabic, math, science, social studies, English, Islamic and Christian religious education) and returns a short grounded answer with the book it came from. Use it for any lesson, homework or study question before answering.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        question: {
+          type: Type.STRING,
+          description: 'The student question, rewritten clearly in Arabic.',
+        },
+        grade: {
+          type: Type.INTEGER,
+          description: 'Student primary grade: 3, 4, 5 or 6.',
+        },
+        subject: {
+          type: Type.STRING,
+          enum: ['arabic', 'math', 'science', 'social_studies', 'english', 'islamic', 'christian'],
+          description: 'Optional subject to narrow the search when it is clear from the question.',
+        },
+      },
+      required: ['question', 'grade'],
+    },
+  },
 ];
 
 /**
@@ -75,7 +99,7 @@ export function createGeminiTokenIssuer(apiKey: string): LiveTokenIssuer {
                 languageCode: request.languageCode,
                 voiceConfig: { prebuiltVoiceConfig: { voiceName: request.voiceName } },
               },
-              tools: [{ functionDeclarations: BAKEEZA_TOOL_DECLARATIONS }],
+              tools: [{ functionDeclarations: DORY_TOOL_DECLARATIONS }],
             },
           },
         },

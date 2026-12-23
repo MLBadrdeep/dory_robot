@@ -60,6 +60,9 @@ export function createGeminiLiveConnector(): LiveConnector {
             audio: { data: base64Pcm, mimeType: `audio/pcm;rate=${sampleRate}` },
           });
         },
+        sendText(text: string) {
+          session.sendRealtimeInput({ text });
+        },
         sendToolResponses(responses: readonly ToolCallResponse[]) {
           session.sendToolResponse({
             functionResponses: responses.map((item) => ({

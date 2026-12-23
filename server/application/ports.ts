@@ -1,4 +1,10 @@
 import type {
+  CurriculumAnswer,
+  CurriculumGrade,
+  CurriculumQuery,
+  CurriculumSubject,
+} from '../domain/curriculum.ts';
+import type {
   RawCalendarEvent,
   RawEmail,
   RawYouTubeAnalytics,
@@ -35,4 +41,31 @@ export interface YouTubeAnalyticsReader {
     readonly endDate: string;
     readonly topVideoLimit: number;
   }): Promise<RawYouTubeAnalytics>;
+}
+
+/** Driven port: answers questions grounded in the official curriculum books. */
+export interface CurriculumSearcher {
+  search(query: CurriculumQuery): Promise<CurriculumAnswer>;
+}
+
+/** A file uploaded by a student or teacher (already size/type-checked bytes). */
+export interface UploadedFile {
+  readonly fileName: string;
+  readonly mimeType: string;
+  readonly bytes: Uint8Array;
+}
+
+/** Driven port: reads an uploaded file (homework photo, book page, PDF) into plain text. */
+export interface FileAnalyzer {
+  analyze(file: UploadedFile, grade: CurriculumGrade | null): Promise<string>;
+}
+
+/** Driven port: adds a teacher-provided document to the curriculum library. */
+export interface CurriculumLibrary {
+  addDocument(params: {
+    readonly file: UploadedFile;
+    readonly displayName: string;
+    readonly grade: CurriculumGrade;
+    readonly subject: CurriculumSubject;
+  }): Promise<void>;
 }

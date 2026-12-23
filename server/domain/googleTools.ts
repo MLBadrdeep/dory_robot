@@ -67,7 +67,7 @@ export interface YouTubeAnalyticsSummary {
   readonly topVideos: readonly TopVideo[];
 }
 
-/** Type guard checking whether a string is a registered Bakeeza tool name. */
+/** Type guard checking whether a string is a registered Dory tool name. */
 export function isToolName(value: string): value is ToolName {
   return (TOOL_NAMES as readonly string[]).includes(value);
 }

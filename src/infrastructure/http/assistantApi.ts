@@ -1,5 +1,8 @@
 import {
+  ADMIN_PASSCODE_HEADER,
   API_ROUTES,
+  type CurriculumUploadResult,
+  type FileAnalysisResult,
   type LiveSessionGrant,
   type PublicAssistantProfile,
 } from '../../../shared/apiContract.ts';
@@ -19,9 +22,13 @@ export function createAssistantApi(fetchFn: typeof fetch = fetch): AssistantApi 
     async getProfile() {
       return readJson<PublicAssistantProfile>(await fetchFn(API_ROUTES.assistant));
     },
-    async createLiveSession() {
+    async createLiveSession(grade) {
       const grant = await readJson<LiveSessionGrant>(
-        await fetchFn(API_ROUTES.token, { method: 'POST' }),
+        await fetchFn(API_ROUTES.token, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(grade ? { grade } : {}),
+        }),
       );
       if (!grant.token || !grant.model) {
         throw new Error('Server returned an incomplete live session grant.');
@@ -34,6 +41,32 @@ export function createAssistantApi(fetchFn: typeof fetch = fetch): AssistantApi 
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(args),
+        }),
+      );
+    },
+    async analyzeFile(file, grade) {
+      const form = new FormData();
+      form.append('file', file, file.name);
+      if (grade) {
+        form.append('grade', String(grade));
+      }
+      return readJson<FileAnalysisResult>(
+        await fetchFn(API_ROUTES.fileAnalyze, { method: 'POST', body: form }),
+      );
+    },
+    async uploadCurriculumFile({ file, grade, subject, title, passcode }) {
+      const form = new FormData();
+      form.append('file', file, file.name);
+      form.append('grade', String(grade));
+      form.append('subject', subject);
+      if (title.trim()) {
+        form.append('title', title.trim());
+      }
+      return readJson<CurriculumUploadResult>(
+        await fetchFn(API_ROUTES.curriculumUpload, {
+          method: 'POST',
+          headers: { [ADMIN_PASSCODE_HEADER]: passcode },
+          body: form,
         }),
       );
     },

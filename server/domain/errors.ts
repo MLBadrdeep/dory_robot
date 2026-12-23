@@ -53,3 +53,56 @@ export class GoogleUpstreamError extends Error {
     this.name = 'GoogleUpstreamError';
   }
 }
+
+/** Raised when the curriculum File Search store has not been created yet. */
+export class CurriculumNotConfiguredError extends Error {
+  constructor(
+    message = 'Curriculum library is not set up yet. Run `npm run curriculum:ingest` first.',
+  ) {
+    super(message);
+    this.name = 'CurriculumNotConfiguredError';
+  }
+}
+
+/** Raised when an upstream Gemini call (curriculum search, file analysis, indexing) fails. */
+export class GeminiUpstreamError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'GeminiUpstreamError';
+  }
+}
+
+/** Raised when a request body or upload fails validation. */
+export class InvalidRequestError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'InvalidRequestError';
+  }
+}
+
+/** Raised when an uploaded file exceeds the configured size limit. */
+export class FileTooLargeError extends Error {
+  readonly maxBytes: number;
+
+  constructor(maxBytes: number) {
+    super(`File is too large. Maximum size is ${Math.floor(maxBytes / 1_000_000)} MB.`);
+    this.name = 'FileTooLargeError';
+    this.maxBytes = maxBytes;
+  }
+}
+
+/** Raised when an uploaded file type is not supported. */
+export class UnsupportedFileTypeError extends Error {
+  constructor(mimeType: string) {
+    super(`Unsupported file type: ${mimeType || 'unknown'}. Upload an image, PDF or text file.`);
+    this.name = 'UnsupportedFileTypeError';
+  }
+}
+
+/** Raised when the teacher/parent passcode is missing or wrong. */
+export class UnauthorizedError extends Error {
+  constructor(message = 'Wrong or missing teacher passcode.') {
+    super(message);
+    this.name = 'UnauthorizedError';
+  }
+}

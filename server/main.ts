@@ -2,7 +2,7 @@
  * Local Node server entrypoint: reads the environment and binds the HTTP server.
  */
 import { serve } from '@hono/node-server';
-import { createBakeezaApp } from './createApp.ts';
+import { createDoryApp } from './createApp.ts';
 import { ConfigError } from './domain/errors.ts';
 import { loadServerConfig, type ServerConfig } from './infrastructure/config/serverConfig.ts';
 
@@ -24,7 +24,7 @@ function readConfig(): ServerConfig {
 }
 
 const config = readConfig();
-const { app, client } = createBakeezaApp(config);
+const { app, client } = createDoryApp(config);
 
 serve({ fetch: app.fetch, hostname: config.server.host, port: config.server.port }, (info) => {
   console.log(`${config.assistant.name} server listening on http://${config.server.host}:${info.port}`);

@@ -1,0 +1,8 @@
+# Python 3.11+; macOS/Linux host. Optional local inference: requirements-local.txt.
+pyserial==3.5
+httpx==0.28.1
+python-dotenv==1.1.1
+numpy>=1.26,<3
+soundfile==0.14.0
+esptool==5.4.0
+platformio==6.2.0

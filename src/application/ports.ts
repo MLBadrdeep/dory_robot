@@ -1,4 +1,11 @@
-import type { LiveSessionGrant, PublicAssistantProfile } from '../../shared/apiContract.ts';
+import type {
+  CurriculumGrade,
+  CurriculumSubject,
+  CurriculumUploadResult,
+  FileAnalysisResult,
+  LiveSessionGrant,
+  PublicAssistantProfile,
+} from '../../shared/apiContract.ts';
 
 export interface ToolCallInvocation {
   readonly id: string;
@@ -15,8 +22,16 @@ export interface ToolCallResponse {
 /** Talks to our own server. */
 export interface AssistantApi {
   getProfile(): Promise<PublicAssistantProfile>;
-  createLiveSession(): Promise<LiveSessionGrant>;
+  createLiveSession(grade: CurriculumGrade | null): Promise<LiveSessionGrant>;
   callTool(name: string, args: Readonly<Record<string, unknown>>): Promise<unknown>;
+  analyzeFile(file: File, grade: CurriculumGrade | null): Promise<FileAnalysisResult>;
+  uploadCurriculumFile(params: {
+    readonly file: File;
+    readonly grade: CurriculumGrade;
+    readonly subject: CurriculumSubject;
+    readonly title: string;
+    readonly passcode: string;
+  }): Promise<CurriculumUploadResult>;
 }
 
 export interface LiveConnectionHandlers {
@@ -31,6 +46,8 @@ export interface LiveConnectionHandlers {
 /** An open full-duplex voice connection to the live model. */
 export interface LiveConnection {
   sendAudio(base64Pcm: string, sampleRate: number): void;
+  /** Adds text context (e.g. an uploaded file's content) to the live conversation. */
+  sendText(text: string): void;
   sendToolResponses(responses: readonly ToolCallResponse[]): void;
   close(): void;
 }

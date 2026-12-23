@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { PublicAssistantProfile } from '../../../shared/apiContract.ts';
+import type { CurriculumGrade, PublicAssistantProfile } from '../../../shared/apiContract.ts';
 import type {
   AudioInput,
   AudioOutput,
@@ -20,6 +20,8 @@ export interface VoiceSessionState {
   readonly toggleMute: () => void;
   readonly clearError: () => void;
   readonly getAudioLevel: () => number;
+  /** Sends text context now, or queues it until the session is connected. Returns true if sent now. */
+  readonly shareContext: (text: string) => boolean;
 }
 
 function toToolResponseRecord(result: unknown): Readonly<Record<string, unknown>> {
@@ -33,7 +35,11 @@ function toToolResponseRecord(result: unknown): Readonly<Record<string, unknown>
  * Orchestrates one full-duplex voice session through injected ports:
  * token from our server, live connection, mic input, speaker output, and tool calls.
  */
-export function useVoiceSession(deps: ClientDeps, profile: PublicAssistantProfile): VoiceSessionState {
+export function useVoiceSession(
+  deps: ClientDeps,
+  profile: PublicAssistantProfile,
+  grade: CurriculumGrade | null = null,
+): VoiceSessionState {
   const [status, setStatus] = useState<SessionStatus>('idle');
   const [muted, setMuted] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -48,6 +54,19 @@ export function useVoiceSession(deps: ClientDeps, profile: PublicAssistantProfil
   const manualDisconnectRef = useRef(false);
   const activeToolCallsRef = useRef<Map<string, string>>(new Map());
   const toolBatchSeqRef = useRef(0);
+  const pendingContextRef = useRef<string[]>([]);
+
+  const flushPendingContext = useCallback((connection: LiveConnection) => {
+    const pending = pendingContextRef.current;
+    pendingContextRef.current = [];
+    for (const text of pending) {
+      try {
+        connection.sendText(text);
+      } catch {
+        // Socket may already be closing.
+      }
+    }
+  }, []);
 
   const updateStatus = useCallback((next: SessionStatus) => {
     statusRef.current = next;
@@ -175,7 +194,7 @@ export function useVoiceSession(deps: ClientDeps, profile: PublicAssistantProfil
 
     try {
       await resumed;
-      const grant = await deps.api.createLiveSession();
+      const grant = await deps.api.createLiveSession(grade);
       if (manualDisconnectRef.current) {
         await cleanupResources();
         return;
@@ -248,6 +267,7 @@ export function useVoiceSession(deps: ClientDeps, profile: PublicAssistantProfil
       if (statusRef.current === 'connecting' && !manualDisconnectRef.current) {
         updateStatus('listening');
       }
+      flushPendingContext(connection);
     } catch (err) {
       await cleanupResources();
       if (!manualDisconnectRef.current) {
@@ -255,7 +275,21 @@ export function useVoiceSession(deps: ClientDeps, profile: PublicAssistantProfil
         updateStatus('error');
       }
     }
-  }, [cleanupResources, deps, fail, handleToolCalls, profile, updateStatus]);
+  }, [cleanupResources, deps, fail, flushPendingContext, grade, handleToolCalls, profile, updateStatus]);
+
+  const shareContext = useCallback((text: string): boolean => {
+    const active = connectionRef.current;
+    if (active && !manualDisconnectRef.current) {
+      try {
+        active.sendText(text);
+        return true;
+      } catch {
+        // Fall through and queue it for the next session.
+      }
+    }
+    pendingContextRef.current.push(text);
+    return false;
+  }, []);
 
   const toggleMute = useCallback(() => {
     const next = !mutedRef.current;
@@ -297,5 +331,6 @@ export function useVoiceSession(deps: ClientDeps, profile: PublicAssistantProfil
     toggleMute,
     clearError,
     getAudioLevel,
+    shareContext,
   };
 }

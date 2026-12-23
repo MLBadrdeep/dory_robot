@@ -8,10 +8,11 @@ function fakeFetch(status: number, body: unknown): typeof fetch {
 describe('createAssistantApi', () => {
   it('reads the public profile', async () => {
     const profile = {
-      name: 'Bakeeza',
+      name: 'دوري',
       tagline: 't',
       languageCode: 'ar',
       audio: { inputSampleRate: 16000, outputSampleRate: 24000 },
+      uploadMaxBytes: 4000000,
     };
 
     await expect(createAssistantApi(fakeFetch(200, profile)).getProfile()).resolves.toEqual(profile);
@@ -20,13 +21,46 @@ describe('createAssistantApi', () => {
   it('surfaces the server error message', async () => {
     const api = createAssistantApi(fakeFetch(500, { error: 'Failed to issue live session token.' }));
 
-    await expect(api.createLiveSession()).rejects.toThrow('Failed to issue live session token.');
+    await expect(api.createLiveSession(null)).rejects.toThrow('Failed to issue live session token.');
+  });
+
+  it('sends the selected grade when creating a live session', async () => {
+    const grant = { token: 't', model: 'm', apiVersion: 'v1alpha', expiresAt: 'x' };
+    const fetchSpy = vi.fn(async () => new Response(JSON.stringify(grant), { status: 200 }));
+    const api = createAssistantApi(fetchSpy as unknown as typeof fetch);
+
+    await api.createLiveSession(4);
+
+    expect(fetchSpy).toHaveBeenCalledWith('/api/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ grade: 4 }),
+    });
+  });
+
+  it('uploads files as multipart form data and sends the teacher passcode header', async () => {
+    const calls: { url: string; init: RequestInit }[] = [];
+    const fetchSpy = vi.fn(async (url: string, init: RequestInit) => {
+      calls.push({ url, init });
+      return new Response(JSON.stringify({ fileName: 'a.png', content: 'c' }), { status: 200 });
+    });
+    const api = createAssistantApi(fetchSpy as unknown as typeof fetch);
+    const file = new File(['x'], 'a.png', { type: 'image/png' });
+
+    await api.analyzeFile(file, 3);
+    await api.uploadCurriculumFile({ file, grade: 4, subject: 'science', title: 'ورقة', passcode: 'secret-pass-1' });
+
+    expect(calls[0]?.url).toBe('/api/files/analyze');
+    expect((calls[0]?.init.body as FormData).get('grade')).toBe('3');
+    expect(calls[1]?.url).toBe('/api/curriculum/upload');
+    expect(calls[1]?.init.headers).toEqual({ 'x-admin-passcode': 'secret-pass-1' });
+    expect((calls[1]?.init.body as FormData).get('subject')).toBe('science');
   });
 
   it('rejects an incomplete grant', async () => {
     const api = createAssistantApi(fakeFetch(200, { token: '' }));
 
-    await expect(api.createLiveSession()).rejects.toThrow('incomplete live session grant');
+    await expect(api.createLiveSession(null)).rejects.toThrow('incomplete live session grant');
   });
 
   it('posts tool calls to /api/tools/:name and returns parsed JSON', async () => {

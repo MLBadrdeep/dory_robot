@@ -5,7 +5,7 @@ export function isSessionActive(status: SessionStatus): boolean {
   return status === 'connecting' || status === 'listening' || status === 'speaking';
 }
 
-/** Human-readable status line for the UI. */
+/** Human-readable kid-friendly Arabic status line for the UI. */
 export function describeStatus(
   status: SessionStatus,
   muted: boolean,
@@ -13,14 +13,14 @@ export function describeStatus(
 ): string {
   switch (status) {
     case 'idle':
-      return 'Ready: tap the orb to speak';
+      return `جاهزة! اضغط على ${assistantName} عشان تتكلم`;
     case 'connecting':
-      return 'Securing session…';
+      return `جاري الاتصال بـ ${assistantName}…`;
     case 'listening':
-      return muted ? 'Microphone muted' : 'Listening';
+      return muted ? 'الميكروفون مقفول' : `${assistantName} بتسمعك`;
     case 'speaking':
-      return `${assistantName} is speaking`;
+      return `${assistantName} بتتكلم معاك`;
     case 'error':
-      return 'Connection interrupted';
+      return 'انقطع الاتصال';
   }
 }

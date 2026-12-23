@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { CURRICULUM_GRADES, CURRICULUM_SUBJECTS } from '../domain/curriculum.ts';
 import { InvalidToolArgsError, UnknownToolError } from '../domain/errors.ts';
 import {
   computeCalendarWindow,
@@ -12,6 +13,7 @@ import {
 import type {
   CalendarReader,
   Clock,
+  CurriculumSearcher,
   GmailReader,
   YouTubeAnalyticsReader,
 } from './ports.ts';
@@ -20,6 +22,7 @@ export interface RunToolDeps {
   readonly gmail: GmailReader;
   readonly calendar: CalendarReader;
   readonly youtube: YouTubeAnalyticsReader;
+  readonly curriculum: CurriculumSearcher;
   readonly clock: Clock;
   readonly limits: ToolLimits;
 }
@@ -34,6 +37,20 @@ const calendarEventsArgsSchema = z.object({
 
 const youtubeAnalyticsArgsSchema = z.object({
   period: z.enum(['7d', '28d', '90d']),
+});
+
+const MAX_QUESTION_CHARS = 500;
+
+const searchCurriculumArgsSchema = z.object({
+  question: z.string().trim().min(1).max(MAX_QUESTION_CHARS),
+  grade: z.coerce
+    .number()
+    .int()
+    .refine((value) => (CURRICULUM_GRADES as readonly number[]).includes(value), {
+      message: 'grade must be 3, 4, 5 or 6',
+    })
+    .transform((value) => value as (typeof CURRICULUM_GRADES)[number]),
+  subject: z.enum(CURRICULUM_SUBJECTS).optional(),
 });
 
 function parseArgs<T>(schema: z.ZodType<T>, rawArgs: unknown): T {
@@ -92,6 +109,21 @@ export function createRunTool(
         return {
           period: args.period,
           ...shapeYouTubeAnalytics(raw, deps.limits),
+        };
+      }
+
+      case 'search_curriculum': {
+        const args = parseArgs(searchCurriculumArgsSchema, rawArgs);
+        const result = await deps.curriculum.search(
+          args.subject
+            ? { question: args.question, grade: args.grade, subject: args.subject }
+            : { question: args.question, grade: args.grade },
+        );
+        return {
+          grade: args.grade,
+          subject: args.subject ?? null,
+          answer: result.answer,
+          sources: result.sources,
         };
       }
     }

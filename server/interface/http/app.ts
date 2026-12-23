@@ -1,14 +1,22 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { serveStatic } from '@hono/node-server/serve-static';
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { cors } from 'hono/cors';
-import { API_ROUTES } from '../../../shared/apiContract.ts';
+import { ADMIN_PASSCODE_HEADER, API_ROUTES } from '../../../shared/apiContract.ts';
+import type { UploadedFile } from '../../application/ports.ts';
+import type { AddCurriculumDocumentInput } from '../../application/uploads.ts';
 import type { PublicAssistantProfile } from '../../domain/assistant.ts';
+import type { CurriculumGrade, CurriculumSubject } from '../../domain/curriculum.ts';
 import {
+  CurriculumNotConfiguredError,
+  FileTooLargeError,
   GoogleAuthMissingError,
+  InvalidRequestError,
   InvalidToolArgsError,
+  UnauthorizedError,
   UnknownToolError,
+  UnsupportedFileTypeError,
 } from '../../domain/errors.ts';
 import type { LiveSessionGrant } from '../../domain/liveSession.ts';
 
@@ -18,8 +26,16 @@ export type WebClient =
   | { readonly mode: 'static'; readonly distDir: string };
 
 export interface HttpAppDeps {
-  readonly issueLiveSession: () => Promise<LiveSessionGrant>;
+  readonly issueLiveSession: (grade?: CurriculumGrade | null) => Promise<LiveSessionGrant>;
   readonly runTool: (name: string, args: unknown) => Promise<unknown>;
+  readonly analyzeUpload: (
+    file: UploadedFile,
+    grade: unknown,
+  ) => Promise<{ fileName: string; content: string }>;
+  readonly addCurriculumDocument: (
+    input: AddCurriculumDocumentInput,
+  ) => Promise<{ displayName: string; grade: CurriculumGrade; subject: CurriculumSubject }>;
+  readonly parseGrade: (raw: unknown) => CurriculumGrade | null;
   readonly publicProfile: PublicAssistantProfile;
   readonly client: WebClient;
   readonly logError: (message: string) => void;
@@ -32,9 +48,64 @@ function redactSecrets(message: string): string {
   return message.replace(SECRET_PATTERN, '[REDACTED]');
 }
 
+/** Reads a multipart body and extracts the `file` field plus the remaining text fields. */
+async function readUpload(
+  c: Context,
+): Promise<{ file: UploadedFile; fields: Record<string, string> }> {
+  let body: Record<string, unknown>;
+  try {
+    body = (await c.req.parseBody()) as Record<string, unknown>;
+  } catch {
+    throw new InvalidRequestError('Request must be multipart/form-data with a "file" field.');
+  }
+  const rawFile = body.file;
+  if (!(rawFile instanceof File)) {
+    throw new InvalidRequestError('Missing "file" field.');
+  }
+  const fields: Record<string, string> = {};
+  for (const [key, value] of Object.entries(body)) {
+    if (typeof value === 'string') {
+      fields[key] = value;
+    }
+  }
+  return {
+    file: {
+      fileName: rawFile.name,
+      mimeType: rawFile.type,
+      bytes: new Uint8Array(await rawFile.arrayBuffer()),
+    },
+    fields,
+  };
+}
+
 /** Driving adapter: thin HTTP layer over the application use cases. */
 export function createHttpApp(deps: HttpAppDeps): Hono {
   const app = new Hono();
+
+  /** Maps domain errors to HTTP responses; unexpected errors are logged (redacted) and hidden. */
+  const fail = (c: Context, error: unknown, context: string, fallback: string) => {
+    if (error instanceof InvalidRequestError || error instanceof InvalidToolArgsError) {
+      return c.json({ error: error.message }, 400);
+    }
+    if (error instanceof UnauthorizedError || error instanceof GoogleAuthMissingError) {
+      return c.json({ error: error.message }, 401);
+    }
+    if (error instanceof UnknownToolError) {
+      return c.json({ error: error.message }, 404);
+    }
+    if (error instanceof FileTooLargeError) {
+      return c.json({ error: error.message }, 413);
+    }
+    if (error instanceof UnsupportedFileTypeError) {
+      return c.json({ error: error.message }, 415);
+    }
+    if (error instanceof CurriculumNotConfiguredError) {
+      return c.json({ error: error.message }, 503);
+    }
+    const message = error instanceof Error ? error.message : String(error);
+    deps.logError(`${context}: ${redactSecrets(message)}`);
+    return c.json({ error: fallback }, 502);
+  };
 
   app.use('/api/*', cors());
 
@@ -43,8 +114,22 @@ export function createHttpApp(deps: HttpAppDeps): Hono {
   app.get(API_ROUTES.assistant, (c) => c.json(deps.publicProfile));
 
   app.post(API_ROUTES.token, async (c) => {
+    let grade: CurriculumGrade | null = null;
+    const rawBody = await c.req.text();
+    if (rawBody.trim().length > 0) {
+      try {
+        const parsed = JSON.parse(rawBody) as { grade?: unknown };
+        grade = deps.parseGrade(parsed?.grade);
+      } catch (error) {
+        if (error instanceof InvalidRequestError) {
+          return c.json({ error: error.message }, 400);
+        }
+        return c.json({ error: 'Request body must be valid JSON.' }, 400);
+      }
+    }
+
     try {
-      return c.json(await deps.issueLiveSession(), 200);
+      return c.json(await deps.issueLiveSession(grade), 200);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       deps.logError(`Failed to issue live session token: ${redactSecrets(message)}`);
@@ -69,19 +154,38 @@ export function createHttpApp(deps: HttpAppDeps): Hono {
       const result = await deps.runTool(toolName, rawArgs);
       return c.json(result, 200);
     } catch (error) {
-      if (error instanceof UnknownToolError) {
-        return c.json({ error: error.message }, 404);
-      }
-      if (error instanceof InvalidToolArgsError) {
-        return c.json({ error: error.message }, 400);
-      }
-      if (error instanceof GoogleAuthMissingError) {
-        return c.json({ error: error.message }, 401);
-      }
+      const fallback =
+        toolName === 'search_curriculum' ? 'Curriculum search failed.' : 'Google service request failed.';
+      return fail(c, error, `Tool "${toolName}" failed`, fallback);
+    }
+  });
 
-      const message = error instanceof Error ? error.message : String(error);
-      deps.logError(`Google tool "${toolName}" failed: ${redactSecrets(message)}`);
-      return c.json({ error: 'Google service request failed.' }, 502);
+  app.post(API_ROUTES.fileAnalyze, async (c) => {
+    try {
+      const { file, fields } = await readUpload(c);
+      return c.json(await deps.analyzeUpload(file, fields.grade), 200);
+    } catch (error) {
+      return fail(c, error, 'File analysis failed', 'Could not read the file.');
+    }
+  });
+
+  app.post(API_ROUTES.curriculumUpload, async (c) => {
+    const passcode = c.req.header(ADMIN_PASSCODE_HEADER) ?? '';
+    if (!passcode) {
+      return c.json({ error: new UnauthorizedError().message }, 401);
+    }
+    try {
+      const { file, fields } = await readUpload(c);
+      const result = await deps.addCurriculumDocument({
+        passcode,
+        file,
+        grade: fields.grade,
+        subject: fields.subject,
+        title: fields.title,
+      });
+      return c.json(result, 200);
+    } catch (error) {
+      return fail(c, error, 'Curriculum upload failed', 'Could not add the file to the curriculum.');
     }
   });
 

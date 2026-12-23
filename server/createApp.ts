@@ -1,8 +1,15 @@
 import type { Hono } from 'hono';
 import { createIssueLiveSession } from './application/issueLiveSession.ts';
 import { createRunTool } from './application/runTool.ts';
+import {
+  createAddCurriculumDocument,
+  createAnalyzeUpload,
+  parseOptionalGrade,
+} from './application/uploads.ts';
 import { toPublicProfile } from './domain/assistant.ts';
 import type { ServerConfig } from './infrastructure/config/serverConfig.ts';
+import { createCurriculumLibrary, createCurriculumSearcher } from './infrastructure/gemini/curriculumAdapter.ts';
+import { createFileAnalyzer } from './infrastructure/gemini/fileAnalyzerAdapter.ts';
 import { createGeminiTokenIssuer } from './infrastructure/gemini/geminiTokenIssuer.ts';
 import { createCalendarAdapter } from './infrastructure/google/calendarAdapter.ts';
 import { createGmailAdapter } from './infrastructure/google/gmailAdapter.ts';
@@ -12,9 +19,9 @@ import { createHttpApp, type WebClient } from './interface/http/app.ts';
 
 /**
  * Shared composition root used by both the local Node server (`server/main.ts`)
- * and the Vercel Serverless Function (`api/index.ts`).
+ * and the Vercel Serverless Function (`server/vercelHandler.ts`).
  */
-export function createBakeezaApp(config: ServerConfig): { app: Hono; client: WebClient } {
+export function createDoryApp(config: ServerConfig): { app: Hono; client: WebClient } {
   const clock = () => new Date();
   const getGoogleAuth = createGoogleAuthClient(config.google);
 
@@ -34,10 +41,28 @@ export function createBakeezaApp(config: ServerConfig): { app: Hono; client: Web
       gmail: createGmailAdapter(getGoogleAuth),
       calendar: createCalendarAdapter(getGoogleAuth),
       youtube: createYouTubeAnalyticsAdapter(getGoogleAuth),
+      curriculum: createCurriculumSearcher({
+        apiKey: config.geminiApiKey,
+        model: config.curriculum.model,
+        storeName: config.curriculum.storeName,
+      }),
       clock,
       limits: config.tools,
     }),
-    publicProfile: toPublicProfile(config.assistant, config.audio),
+    analyzeUpload: createAnalyzeUpload({
+      analyzer: createFileAnalyzer({ apiKey: config.geminiApiKey, model: config.uploads.analysisModel }),
+      maxBytes: config.uploads.maxBytes,
+    }),
+    addCurriculumDocument: createAddCurriculumDocument({
+      library: createCurriculumLibrary({
+        apiKey: config.geminiApiKey,
+        storeName: config.curriculum.storeName,
+      }),
+      maxBytes: config.uploads.maxBytes,
+      adminPasscode: config.uploads.adminPasscode,
+    }),
+    parseGrade: parseOptionalGrade,
+    publicProfile: toPublicProfile(config.assistant, config.audio, config.uploads.maxBytes),
     client,
     logError: (message) => console.error(`[${config.assistant.name}] ${message}`),
   });
