@@ -1,15 +1,18 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
+  CONVERSATION_MODES,
   CURRICULUM_GRADE_LABELS,
   CURRICULUM_GRADES,
   CURRICULUM_SUBJECT_LABELS,
   CURRICULUM_SUBJECTS,
   UPLOAD_MIME_TYPES,
+  type ConversationMode,
   type CurriculumGrade,
   type CurriculumSubject,
   type PublicAssistantProfile,
 } from '../../shared/apiContract.ts';
 import type { ClientDeps } from '../application/ports.ts';
+import { buildModeSwitchPrompt } from '../domain/initiative.ts';
 import { isSessionActive } from '../domain/sessionStatus.ts';
 import { useAssistantProfile } from './hooks/useAssistantProfile.ts';
 import { useVoiceSession } from './hooks/useVoiceSession.ts';
@@ -20,11 +23,22 @@ export interface AppProps {
 }
 
 const GRADE_STORAGE_KEY = 'dory.grade';
+const MODE_STORAGE_KEY = 'dory.mode';
 const UPLOAD_ACCEPT = UPLOAD_MIME_TYPES.join(',');
+
+const MODE_LABELS: Readonly<Record<ConversationMode, string>> = {
+  friend: '✨ صحاب وهزار',
+  learning: '📚 وقت المذاكرة',
+};
 
 function readStoredGrade(): CurriculumGrade {
   const stored = Number(globalThis.localStorage?.getItem(GRADE_STORAGE_KEY));
   return (CURRICULUM_GRADES as readonly number[]).includes(stored) ? (stored as CurriculumGrade) : 4;
+}
+
+function readStoredMode(): ConversationMode {
+  const stored = globalThis.localStorage?.getItem(MODE_STORAGE_KEY);
+  return stored === 'learning' || stored === 'friend' ? stored : 'friend';
 }
 
 function formatMegabytes(bytes: number): string {
@@ -73,6 +87,7 @@ interface VoiceStudioProps {
 
 function VoiceStudio({ deps, profile }: VoiceStudioProps) {
   const [grade, setGrade] = useState<CurriculumGrade>(readStoredGrade);
+  const [mode, setMode] = useState<ConversationMode>(readStoredMode);
   const [uploading, setUploading] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
@@ -90,7 +105,7 @@ function VoiceStudio({ deps, profile }: VoiceStudioProps) {
     clearError,
     getAudioLevel,
     shareContext,
-  } = useVoiceSession(deps, profile, grade);
+  } = useVoiceSession(deps, profile, grade, mode);
   const active = isSessionActive(status);
 
   useEffect(() => {
@@ -102,6 +117,20 @@ function VoiceStudio({ deps, profile }: VoiceStudioProps) {
   useEffect(() => {
     globalThis.localStorage?.setItem(GRADE_STORAGE_KEY, String(grade));
   }, [grade]);
+
+  useEffect(() => {
+    globalThis.localStorage?.setItem(MODE_STORAGE_KEY, mode);
+  }, [mode]);
+
+  const handleModeChange = (nextMode: ConversationMode) => {
+    if (nextMode === mode) {
+      return;
+    }
+    setMode(nextMode);
+    if (active) {
+      shareContext(buildModeSwitchPrompt(nextMode));
+    }
+  };
 
   useEffect(() => {
     if (!notice) {
@@ -209,6 +238,20 @@ function VoiceStudio({ deps, profile }: VoiceStudioProps) {
           <span className="toast-message">{notice}</span>
         </div>
       ) : null}
+
+      <div className="pill mode-switch" role="group" aria-label="وضع المحادثة">
+        {CONVERSATION_MODES.map((value) => (
+          <button
+            key={value}
+            type="button"
+            className={`mode-chip mode-chip--${value} ${mode === value ? 'mode-chip--on' : ''}`}
+            onClick={() => handleModeChange(value)}
+            aria-pressed={mode === value}
+          >
+            {MODE_LABELS[value]}
+          </button>
+        ))}
+      </div>
 
       <footer className="pill dock">
         <button

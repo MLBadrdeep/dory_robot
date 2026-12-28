@@ -239,7 +239,7 @@ body { overflow: hidden; background: linear-gradient(180deg, var(--sky-top), var
 .toast {
   position: fixed;
   left: 50%;
-  bottom: 108px;
+  bottom: 162px;
   transform: translateX(-50%);
   z-index: 4;
   display: flex;
@@ -268,6 +268,46 @@ body { overflow: hidden; background: linear-gradient(180deg, var(--sky-top), var
   height: 28px;
   flex-shrink: 0;
   cursor: pointer;
+}
+
+/* ---------- Friend / Learning Mode Switch ---------- */
+.mode-switch {
+  position: fixed;
+  left: 50%;
+  bottom: 100px;
+  transform: translateX(-50%);
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px;
+}
+.mode-chip {
+  font-family: var(--font-ui);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink-soft);
+  background: transparent;
+  border: 2px solid transparent;
+  border-radius: 999px;
+  padding: 6px 14px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform 0.2s var(--ease), background 0.25s var(--ease), color 0.2s var(--ease);
+}
+.mode-chip:hover { color: var(--ink); transform: translateY(-1px); }
+.mode-chip:focus-visible { outline: 3px solid var(--dory-blue); outline-offset: 2px; }
+.mode-chip--friend.mode-chip--on {
+  color: var(--ink);
+  background: #fff3b0;
+  border-color: var(--sun-yellow-dark);
+  box-shadow: 0 3px 0 var(--sun-yellow-dark);
+}
+.mode-chip--learning.mode-chip--on {
+  color: #ffffff;
+  background: var(--mint);
+  border-color: var(--mint-dark);
+  box-shadow: 0 3px 0 var(--mint-dark);
 }
 
 /* ---------- Teacher modal ---------- */
@@ -380,9 +420,11 @@ body { overflow: hidden; background: linear-gradient(180deg, var(--sky-top), var
     border-radius: 24px;
   }
   .dock button { font-size: 14px; padding: 10px 16px; }
-  .toast { bottom: 130px; }
+  .mode-switch { bottom: 88px; }
+  .mode-chip { font-size: 12px; padding: 5px 12px; }
+  .toast { bottom: 148px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .dock button, .grade-chip, .teacher-toggle { transition: none; }
+  .dock button, .grade-chip, .teacher-toggle, .mode-chip { transition: none; }
 }

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildCurriculumFilter,
   gradeInstruction,
+  modeInstruction,
   normalizeExtractedText,
   parseOfficialGrade,
   parseOfficialSubject,
@@ -20,6 +21,12 @@ describe('curriculum domain', () => {
     expect(gradeInstruction(3)).toContain('الصف الثالث الابتدائي');
     expect(gradeInstruction(3)).toContain('ولد ولا بنت');
     expect(gradeInstruction(3)).toContain('search_curriculum');
+  });
+
+  it('describes both Friend and Learning starting modes', () => {
+    expect(modeInstruction('friend')).toContain('Friend Mode');
+    expect(modeInstruction('learning')).toContain('Learning Mode');
+    expect(modeInstruction('learning')).toContain('search_curriculum');
   });
 
   it('maps official MoE grade and subject names (Arabic editions only)', () => {

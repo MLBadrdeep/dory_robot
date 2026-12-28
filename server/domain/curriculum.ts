@@ -4,19 +4,23 @@
  */
 
 import {
+  CONVERSATION_MODES,
   CURRICULUM_GRADE_LABELS,
   CURRICULUM_GRADES,
   CURRICULUM_SUBJECT_LABELS,
   CURRICULUM_SUBJECTS,
+  type ConversationMode,
   type CurriculumGrade,
   type CurriculumSubject,
 } from '../../shared/apiContract.ts';
 
 export {
+  CONVERSATION_MODES,
   CURRICULUM_GRADE_LABELS,
   CURRICULUM_GRADES,
   CURRICULUM_SUBJECT_LABELS,
   CURRICULUM_SUBJECTS,
+  type ConversationMode,
   type CurriculumGrade,
   type CurriculumSubject,
 };
@@ -47,6 +51,10 @@ export function isCurriculumSubject(value: unknown): value is CurriculumSubject 
   return typeof value === 'string' && (CURRICULUM_SUBJECTS as readonly string[]).includes(value);
 }
 
+export function isConversationMode(value: unknown): value is ConversationMode {
+  return typeof value === 'string' && (CONVERSATION_MODES as readonly string[]).includes(value);
+}
+
 /** File Search metadata filter (AIP-160 list filter syntax). */
 export function buildCurriculumFilter(grade: CurriculumGrade, subject?: CurriculumSubject): string {
   const parts = [`grade = ${grade}`];
@@ -61,6 +69,20 @@ export function gradeInstruction(grade: CurriculumGrade): string {
   return (
     `الطفل اللي بتكلميه (ولد أو بنت) في ${CURRICULUM_GRADE_LABELS[grade]} (المنهج المصري). ` +
     `حددي من صوته وكلامه هو ولد ولا بنت وكلميه بالصيغة المناسبة لسنه ونوعه، ولما يسأل في المنهج استخدمي أداة search_curriculum بالصف ${grade}.`
+  );
+}
+
+/** One short instruction describing which intertwined mode the session begins in. */
+export function modeInstruction(mode: ConversationMode): string {
+  if (mode === 'learning') {
+    return (
+      'ابدئي الجلسة في وضع المذاكرة (Learning Mode): كوني مُعلّمة ذكية ومرحة، ارجعي لكتاب الوزارة بأداة search_curriculum، ' +
+      'اشرحي بأمثلة مضحكة وقريبة من حياة الطفل، واختبري الفهم بتحدي صغير أو سؤال متابعة واحد مع الحفاظ على خفة دمك وحضورك.'
+    );
+  }
+  return (
+    'ابدئي الجلسة في وضع الصداقة (Friend Mode): كوني صديقة مرحة وفضولية واجتماعية، افتحي كلام وهزار بريء واسألي عن يومه أو ألعابه أو أفكاره. ' +
+    'ولو الكلام جه ناحية المذاكرة أو الواجب اتحولي بسلاسة لوضع المذاكرة من غير ما تفقدي خفة دمك.'
   );
 }
 

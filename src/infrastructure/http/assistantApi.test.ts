@@ -24,17 +24,17 @@ describe('createAssistantApi', () => {
     await expect(api.createLiveSession(null)).rejects.toThrow('Failed to issue live session token.');
   });
 
-  it('sends the selected grade when creating a live session', async () => {
+  it('sends the selected grade and mode when creating a live session', async () => {
     const grant = { token: 't', model: 'm', apiVersion: 'v1alpha', expiresAt: 'x' };
     const fetchSpy = vi.fn(async () => new Response(JSON.stringify(grant), { status: 200 }));
     const api = createAssistantApi(fetchSpy as unknown as typeof fetch);
 
-    await api.createLiveSession(4);
+    await api.createLiveSession(4, 'learning');
 
     expect(fetchSpy).toHaveBeenCalledWith('/api/token', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ grade: 4 }),
+      body: JSON.stringify({ grade: 4, mode: 'learning' }),
     });
   });
 

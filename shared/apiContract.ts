@@ -18,6 +18,10 @@ export type ToolName = (typeof TOOL_NAMES)[number];
 export const CURRICULUM_GRADES = [3, 4, 5, 6] as const;
 export type CurriculumGrade = (typeof CURRICULUM_GRADES)[number];
 
+/** Intertwined conversation modes for Dory. */
+export const CONVERSATION_MODES = ['friend', 'learning'] as const;
+export type ConversationMode = (typeof CONVERSATION_MODES)[number];
+
 /** Stable subject keys stored as File Search metadata. */
 export const CURRICULUM_SUBJECTS = [
   'arabic',
@@ -72,9 +76,10 @@ export interface PublicAssistantProfile {
   readonly uploadMaxBytes: number;
 }
 
-/** POST /api/token body (optional): the student's grade adapts the session. */
+/** POST /api/token body (optional): the student's grade and starting mode adapt the session. */
 export interface LiveSessionRequest {
   readonly grade?: CurriculumGrade;
+  readonly mode?: ConversationMode;
 }
 
 /** POST /api/token: a short-lived credential to open one live session. */

@@ -2,9 +2,9 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { parseOptionalGrade } from '../../application/uploads.ts';
+import { parseOptionalGrade, parseOptionalMode } from '../../application/uploads.ts';
 import type { PublicAssistantProfile } from '../../domain/assistant.ts';
-import type { CurriculumGrade } from '../../domain/curriculum.ts';
+import type { ConversationMode, CurriculumGrade } from '../../domain/curriculum.ts';
 import {
   CurriculumNotConfiguredError,
   FileTooLargeError,
@@ -43,6 +43,7 @@ function makeApp(overrides: Partial<HttpAppDeps> = {}) {
     analyzeUpload: async (file) => ({ fileName: file.fileName, content: 'سؤال 1: اجمع 2 + 3' }),
     addCurriculumDocument: async () => ({ displayName: 'teacher: doc', grade: 4, subject: 'science' }),
     parseGrade: parseOptionalGrade,
+    parseMode: parseOptionalMode,
     publicProfile: PROFILE,
     client: DEV_CLIENT,
     logError: (message) => logged.push(message),
@@ -84,11 +85,11 @@ describe('API routes', () => {
     await expect(res.json()).resolves.toEqual(GRANT);
   });
 
-  it('POST /api/token passes a valid grade and rejects invalid ones', async () => {
-    const grades: (CurriculumGrade | null | undefined)[] = [];
+  it('POST /api/token passes a valid grade and mode and rejects invalid ones', async () => {
+    const received: { grade: CurriculumGrade | null | undefined; mode: ConversationMode | null | undefined }[] = [];
     const { app } = makeApp({
-      issueLiveSession: async (grade) => {
-        grades.push(grade);
+      issueLiveSession: async (grade, mode) => {
+        received.push({ grade, mode });
         return GRANT;
       },
     });
@@ -96,18 +97,25 @@ describe('API routes', () => {
     const ok = await app.request('/api/token', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ grade: 5 }),
+      body: JSON.stringify({ grade: 5, mode: 'learning' }),
     });
     expect(ok.status).toBe(200);
-    expect(grades).toEqual([5]);
+    expect(received).toEqual([{ grade: 5, mode: 'learning' }]);
 
-    const bad = await app.request('/api/token', {
+    const badGrade = await app.request('/api/token', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ grade: 9 }),
     });
-    expect(bad.status).toBe(400);
-    expect(grades).toEqual([5]);
+    expect(badGrade.status).toBe(400);
+
+    const badMode = await app.request('/api/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ grade: 5, mode: 'party' }),
+    });
+    expect(badMode.status).toBe(400);
+    expect(received).toEqual([{ grade: 5, mode: 'learning' }]);
   });
 
   it('POST /api/token hides upstream errors and redacts keys in logs', async () => {

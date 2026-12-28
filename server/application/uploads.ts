@@ -2,8 +2,10 @@ import { timingSafeEqual } from 'node:crypto';
 import {
   CURRICULUM_GRADE_LABELS,
   CURRICULUM_SUBJECT_LABELS,
+  isConversationMode,
   isCurriculumGrade,
   isCurriculumSubject,
+  type ConversationMode,
   type CurriculumGrade,
   type CurriculumSubject,
 } from '../domain/curriculum.ts';
@@ -45,6 +47,17 @@ export function parseOptionalGrade(raw: unknown): CurriculumGrade | null {
     throw new InvalidRequestError('grade must be 3, 4, 5 or 6.');
   }
   return value;
+}
+
+/** Parses an optional conversation mode field (`friend` or `learning`). */
+export function parseOptionalMode(raw: unknown): ConversationMode | null {
+  if (raw === undefined || raw === null || raw === '') {
+    return null;
+  }
+  if (!isConversationMode(raw)) {
+    throw new InvalidRequestError('mode must be "friend" or "learning".');
+  }
+  return raw;
 }
 
 function passcodeMatches(expected: string, provided: string): boolean {

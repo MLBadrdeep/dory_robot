@@ -6,6 +6,7 @@ var TOOL_NAMES = [
   "search_curriculum"
 ];
 var CURRICULUM_GRADES = [3, 4, 5, 6];
+var CONVERSATION_MODES = ["friend", "learning"];
 var CURRICULUM_SUBJECTS = [
   "arabic",
   "math",
@@ -54,6 +55,9 @@ function isCurriculumGrade(value) {
 function isCurriculumSubject(value) {
   return typeof value === "string" && CURRICULUM_SUBJECTS.includes(value);
 }
+function isConversationMode(value) {
+  return typeof value === "string" && CONVERSATION_MODES.includes(value);
+}
 function buildCurriculumFilter(grade, subject) {
   const parts = [`grade = ${grade}`];
   if (subject) {
@@ -64,27 +68,37 @@ function buildCurriculumFilter(grade, subject) {
 function gradeInstruction(grade) {
   return `\u0627\u0644\u0637\u0641\u0644 \u0627\u0644\u0644\u064A \u0628\u062A\u0643\u0644\u0645\u064A\u0647 (\u0648\u0644\u062F \u0623\u0648 \u0628\u0646\u062A) \u0641\u064A ${CURRICULUM_GRADE_LABELS[grade]} (\u0627\u0644\u0645\u0646\u0647\u062C \u0627\u0644\u0645\u0635\u0631\u064A). \u062D\u062F\u062F\u064A \u0645\u0646 \u0635\u0648\u062A\u0647 \u0648\u0643\u0644\u0627\u0645\u0647 \u0647\u0648 \u0648\u0644\u062F \u0648\u0644\u0627 \u0628\u0646\u062A \u0648\u0643\u0644\u0645\u064A\u0647 \u0628\u0627\u0644\u0635\u064A\u063A\u0629 \u0627\u0644\u0645\u0646\u0627\u0633\u0628\u0629 \u0644\u0633\u0646\u0647 \u0648\u0646\u0648\u0639\u0647\u060C \u0648\u0644\u0645\u0627 \u064A\u0633\u0623\u0644 \u0641\u064A \u0627\u0644\u0645\u0646\u0647\u062C \u0627\u0633\u062A\u062E\u062F\u0645\u064A \u0623\u062F\u0627\u0629 search_curriculum \u0628\u0627\u0644\u0635\u0641 ${grade}.`;
 }
+function modeInstruction(mode) {
+  if (mode === "learning") {
+    return "\u0627\u0628\u062F\u0626\u064A \u0627\u0644\u062C\u0644\u0633\u0629 \u0641\u064A \u0648\u0636\u0639 \u0627\u0644\u0645\u0630\u0627\u0643\u0631\u0629 (Learning Mode): \u0643\u0648\u0646\u064A \u0645\u064F\u0639\u0644\u0651\u0645\u0629 \u0630\u0643\u064A\u0629 \u0648\u0645\u0631\u062D\u0629\u060C \u0627\u0631\u062C\u0639\u064A \u0644\u0643\u062A\u0627\u0628 \u0627\u0644\u0648\u0632\u0627\u0631\u0629 \u0628\u0623\u062F\u0627\u0629 search_curriculum\u060C \u0627\u0634\u0631\u062D\u064A \u0628\u0623\u0645\u062B\u0644\u0629 \u0645\u0636\u062D\u0643\u0629 \u0648\u0642\u0631\u064A\u0628\u0629 \u0645\u0646 \u062D\u064A\u0627\u0629 \u0627\u0644\u0637\u0641\u0644\u060C \u0648\u0627\u062E\u062A\u0628\u0631\u064A \u0627\u0644\u0641\u0647\u0645 \u0628\u062A\u062D\u062F\u064A \u0635\u063A\u064A\u0631 \u0623\u0648 \u0633\u0624\u0627\u0644 \u0645\u062A\u0627\u0628\u0639\u0629 \u0648\u0627\u062D\u062F \u0645\u0639 \u0627\u0644\u062D\u0641\u0627\u0638 \u0639\u0644\u0649 \u062E\u0641\u0629 \u062F\u0645\u0643 \u0648\u062D\u0636\u0648\u0631\u0643.";
+  }
+  return "\u0627\u0628\u062F\u0626\u064A \u0627\u0644\u062C\u0644\u0633\u0629 \u0641\u064A \u0648\u0636\u0639 \u0627\u0644\u0635\u062F\u0627\u0642\u0629 (Friend Mode): \u0643\u0648\u0646\u064A \u0635\u062F\u064A\u0642\u0629 \u0645\u0631\u062D\u0629 \u0648\u0641\u0636\u0648\u0644\u064A\u0629 \u0648\u0627\u062C\u062A\u0645\u0627\u0639\u064A\u0629\u060C \u0627\u0641\u062A\u062D\u064A \u0643\u0644\u0627\u0645 \u0648\u0647\u0632\u0627\u0631 \u0628\u0631\u064A\u0621 \u0648\u0627\u0633\u0623\u0644\u064A \u0639\u0646 \u064A\u0648\u0645\u0647 \u0623\u0648 \u0623\u0644\u0639\u0627\u0628\u0647 \u0623\u0648 \u0623\u0641\u0643\u0627\u0631\u0647. \u0648\u0644\u0648 \u0627\u0644\u0643\u0644\u0627\u0645 \u062C\u0647 \u0646\u0627\u062D\u064A\u0629 \u0627\u0644\u0645\u0630\u0627\u0643\u0631\u0629 \u0623\u0648 \u0627\u0644\u0648\u0627\u062C\u0628 \u0627\u062A\u062D\u0648\u0644\u064A \u0628\u0633\u0644\u0627\u0633\u0629 \u0644\u0648\u0636\u0639 \u0627\u0644\u0645\u0630\u0627\u0643\u0631\u0629 \u0645\u0646 \u063A\u064A\u0631 \u0645\u0627 \u062A\u0641\u0642\u062F\u064A \u062E\u0641\u0629 \u062F\u0645\u0643.";
+}
 
 // server/application/issueLiveSession.ts
-function buildLiveTokenRequest(assistant, policy, now, grade = null) {
+function buildLiveTokenRequest(assistant, policy, now, grade = null, mode = null) {
   const at = (seconds) => new Date(now.getTime() + seconds * 1e3);
-  const systemInstruction = grade ? `${assistant.persona}
-
-${gradeInstruction(grade)}` : assistant.persona;
+  const parts = [assistant.persona];
+  if (grade) {
+    parts.push(gradeInstruction(grade));
+  }
+  if (mode) {
+    parts.push(modeInstruction(mode));
+  }
   return {
     model: policy.model,
     apiVersion: policy.apiVersion,
     uses: policy.tokenUses,
     expireTime: at(policy.sessionTtlSeconds),
     newSessionExpireTime: at(policy.newSessionWindowSeconds),
-    systemInstruction,
+    systemInstruction: parts.join("\n\n"),
     voiceName: assistant.voiceName,
     languageCode: assistant.languageCode
   };
 }
 function createIssueLiveSession(deps) {
-  return async (grade = null) => {
-    const request = buildLiveTokenRequest(deps.assistant, deps.policy, deps.clock(), grade);
+  return async (grade = null, mode = null) => {
+    const request = buildLiveTokenRequest(deps.assistant, deps.policy, deps.clock(), grade, mode);
     const token = await deps.issuer.issue(request);
     return {
       token,
@@ -437,6 +451,15 @@ function parseOptionalGrade(raw) {
     throw new InvalidRequestError("grade must be 3, 4, 5 or 6.");
   }
   return value;
+}
+function parseOptionalMode(raw) {
+  if (raw === void 0 || raw === null || raw === "") {
+    return null;
+  }
+  if (!isConversationMode(raw)) {
+    throw new InvalidRequestError('mode must be "friend" or "learning".');
+  }
+  return raw;
 }
 function passcodeMatches(expected, provided) {
   const a = Buffer.from(expected, "utf8");
@@ -1017,11 +1040,13 @@ function createHttpApp(deps) {
   app.get(API_ROUTES.assistant, (c) => c.json(deps.publicProfile));
   app.post(API_ROUTES.token, async (c) => {
     let grade = null;
+    let mode = null;
     const rawBody = await c.req.text();
     if (rawBody.trim().length > 0) {
       try {
         const parsed = JSON.parse(rawBody);
         grade = deps.parseGrade(parsed?.grade);
+        mode = deps.parseMode(parsed?.mode);
       } catch (error) {
         if (error instanceof InvalidRequestError) {
           return c.json({ error: error.message }, 400);
@@ -1030,7 +1055,7 @@ function createHttpApp(deps) {
       }
     }
     try {
-      return c.json(await deps.issueLiveSession(grade), 200);
+      return c.json(await deps.issueLiveSession(grade, mode), 200);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       deps.logError(`Failed to issue live session token: ${redactSecrets(message)}`);
@@ -1135,6 +1160,7 @@ function createDoryApp(config) {
       adminPasscode: config.uploads.adminPasscode
     }),
     parseGrade: parseOptionalGrade,
+    parseMode: parseOptionalMode,
     publicProfile: toPublicProfile(config.assistant, config.audio, config.uploads.maxBytes),
     client,
     logError: (message) => console.error(`[${config.assistant.name}] ${message}`)

@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { CurriculumGrade, PublicAssistantProfile } from '../../../shared/apiContract.ts';
+import type {
+  ConversationMode,
+  CurriculumGrade,
+  PublicAssistantProfile,
+} from '../../../shared/apiContract.ts';
 import type {
   AudioInput,
   AudioOutput,
@@ -8,6 +12,12 @@ import type {
   ToolCallInvocation,
   ToolCallResponse,
 } from '../../application/ports.ts';
+import {
+  buildOpeningPrompt,
+  buildSilenceNudgePrompt,
+  shouldSendSilenceNudge,
+  SPEECH_RMS_THRESHOLD,
+} from '../../domain/initiative.ts';
 import { isSessionActive, type SessionStatus } from '../../domain/sessionStatus.ts';
 
 export interface VoiceSessionState {
@@ -33,12 +43,14 @@ function toToolResponseRecord(result: unknown): Readonly<Record<string, unknown>
 
 /**
  * Orchestrates one full-duplex voice session through injected ports:
- * token from our server, live connection, mic input, speaker output, and tool calls.
+ * token from our server, live connection, mic input, speaker output, tool calls,
+ * plus Dory's opening initiative and natural curiosity nudges during silence.
  */
 export function useVoiceSession(
   deps: ClientDeps,
   profile: PublicAssistantProfile,
   grade: CurriculumGrade | null = null,
+  mode: ConversationMode = 'friend',
 ): VoiceSessionState {
   const [status, setStatus] = useState<SessionStatus>('idle');
   const [muted, setMuted] = useState(false);
@@ -47,6 +59,7 @@ export function useVoiceSession(
 
   const statusRef = useRef<SessionStatus>('idle');
   const mutedRef = useRef(false);
+  const modeRef = useRef<ConversationMode>(mode);
   const connectionRef = useRef<LiveConnection | null>(null);
   const inputRef = useRef<AudioInput | null>(null);
   const outputRef = useRef<AudioOutput | null>(null);
@@ -55,18 +68,13 @@ export function useVoiceSession(
   const activeToolCallsRef = useRef<Map<string, string>>(new Map());
   const toolBatchSeqRef = useRef(0);
   const pendingContextRef = useRef<string[]>([]);
+  const lastActivityAtRef = useRef<number>(Date.now());
+  const silenceNudgesRef = useRef<number>(0);
+  const silenceTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
-  const flushPendingContext = useCallback((connection: LiveConnection) => {
-    const pending = pendingContextRef.current;
-    pendingContextRef.current = [];
-    for (const text of pending) {
-      try {
-        connection.sendText(text);
-      } catch {
-        // Socket may already be closing.
-      }
-    }
-  }, []);
+  useEffect(() => {
+    modeRef.current = mode;
+  }, [mode]);
 
   const updateStatus = useCallback((next: SessionStatus) => {
     statusRef.current = next;
@@ -77,7 +85,25 @@ export function useVoiceSession(
     setActiveTools(Array.from(new Set(activeToolCallsRef.current.values())));
   }, []);
 
+  const flushPendingContext = useCallback((connection: LiveConnection): number => {
+    const pending = pendingContextRef.current;
+    pendingContextRef.current = [];
+    for (const text of pending) {
+      try {
+        connection.sendText(text);
+      } catch {
+        // Socket may already be closing.
+      }
+    }
+    return pending.length;
+  }, []);
+
   const cleanupResources = useCallback(async () => {
+    if (silenceTimerRef.current !== null) {
+      clearInterval(silenceTimerRef.current);
+      silenceTimerRef.current = null;
+    }
+    silenceNudgesRef.current = 0;
     inputLevelRef.current = 0;
     activeToolCallsRef.current.clear();
     setActiveTools([]);
@@ -110,6 +136,7 @@ export function useVoiceSession(
 
   const handleToolCalls = useCallback(
     async (calls: readonly ToolCallInvocation[], activeConnection: LiveConnection) => {
+      lastActivityAtRef.current = Date.now();
       const batchId = (toolBatchSeqRef.current += 1);
       const trackedKeys = calls.map((call, index) => `${batchId}:${call.id}:${index}`);
 
@@ -148,6 +175,7 @@ export function useVoiceSession(
           }),
         );
 
+        lastActivityAtRef.current = Date.now();
         if (!manualDisconnectRef.current && connectionRef.current === activeConnection) {
           activeConnection.sendToolResponses(responses);
         }
@@ -177,6 +205,8 @@ export function useVoiceSession(
     }
 
     manualDisconnectRef.current = false;
+    silenceNudgesRef.current = 0;
+    lastActivityAtRef.current = Date.now();
     setError(null);
     mutedRef.current = false;
     setMuted(false);
@@ -187,6 +217,7 @@ export function useVoiceSession(
       if (manualDisconnectRef.current || !isSessionActive(statusRef.current)) {
         return;
       }
+      lastActivityAtRef.current = Date.now();
       updateStatus(playing ? 'speaking' : 'listening');
     });
     outputRef.current = output;
@@ -194,7 +225,7 @@ export function useVoiceSession(
 
     try {
       await resumed;
-      const grant = await deps.api.createLiveSession(grade);
+      const grant = await deps.api.createLiveSession(grade, modeRef.current);
       if (manualDisconnectRef.current) {
         await cleanupResources();
         return;
@@ -203,11 +234,13 @@ export function useVoiceSession(
       const connection = await deps.connector.connect(grant, {
         onOpen: () => {
           if (!manualDisconnectRef.current) {
+            lastActivityAtRef.current = Date.now();
             updateStatus('listening');
           }
         },
         onAudio: (base64) => {
           if (!manualDisconnectRef.current) {
+            lastActivityAtRef.current = Date.now();
             output.enqueueBase64Pcm(base64);
           }
         },
@@ -217,7 +250,10 @@ export function useVoiceSession(
             void handleToolCalls(calls, active);
           }
         },
-        onInterrupted: () => output.interrupt(),
+        onInterrupted: () => {
+          lastActivityAtRef.current = Date.now();
+          output.interrupt();
+        },
         onError: (message) => {
           if (!manualDisconnectRef.current) {
             fail(message);
@@ -253,6 +289,10 @@ export function useVoiceSession(
           if (!active || mutedRef.current || manualDisconnectRef.current) {
             return;
           }
+          if (rms >= SPEECH_RMS_THRESHOLD) {
+            lastActivityAtRef.current = Date.now();
+            silenceNudgesRef.current = 0;
+          }
           try {
             active.sendAudio(base64, profile.audio.inputSampleRate);
           } catch {
@@ -267,7 +307,42 @@ export function useVoiceSession(
       if (statusRef.current === 'connecting' && !manualDisconnectRef.current) {
         updateStatus('listening');
       }
-      flushPendingContext(connection);
+
+      lastActivityAtRef.current = Date.now();
+      const flushed = flushPendingContext(connection);
+      if (flushed === 0 && !manualDisconnectRef.current) {
+        try {
+          connection.sendText(buildOpeningPrompt(modeRef.current, grade));
+        } catch {
+          // Socket may already be closing.
+        }
+      }
+
+      // Gentle curiosity nudges if the child stays quiet for a bit.
+      silenceTimerRef.current = setInterval(() => {
+        const active = connectionRef.current;
+        if (!active || manualDisconnectRef.current) {
+          return;
+        }
+        const nudge = shouldSendSilenceNudge({
+          status: statusRef.current,
+          muted: mutedRef.current,
+          activeToolCount: activeToolCallsRef.current.size,
+          silenceMs: Date.now() - lastActivityAtRef.current,
+          nudgesSent: silenceNudgesRef.current,
+        });
+        if (!nudge) {
+          return;
+        }
+        const idx = silenceNudgesRef.current;
+        silenceNudgesRef.current += 1;
+        lastActivityAtRef.current = Date.now();
+        try {
+          active.sendText(buildSilenceNudgePrompt(modeRef.current, idx));
+        } catch {
+          // Socket may already be closing.
+        }
+      }, 1_000);
     } catch (err) {
       await cleanupResources();
       if (!manualDisconnectRef.current) {
@@ -278,6 +353,8 @@ export function useVoiceSession(
   }, [cleanupResources, deps, fail, flushPendingContext, grade, handleToolCalls, profile, updateStatus]);
 
   const shareContext = useCallback((text: string): boolean => {
+    lastActivityAtRef.current = Date.now();
+    silenceNudgesRef.current = 0;
     const active = connectionRef.current;
     if (active && !manualDisconnectRef.current) {
       try {
@@ -296,6 +373,7 @@ export function useVoiceSession(
     mutedRef.current = next;
     setMuted(next);
     inputRef.current?.setMuted(next);
+    lastActivityAtRef.current = Date.now();
     if (next) {
       inputLevelRef.current = 0;
     }

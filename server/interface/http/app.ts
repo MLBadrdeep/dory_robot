@@ -7,7 +7,7 @@ import { ADMIN_PASSCODE_HEADER, API_ROUTES } from '../../../shared/apiContract.t
 import type { UploadedFile } from '../../application/ports.ts';
 import type { AddCurriculumDocumentInput } from '../../application/uploads.ts';
 import type { PublicAssistantProfile } from '../../domain/assistant.ts';
-import type { CurriculumGrade, CurriculumSubject } from '../../domain/curriculum.ts';
+import type { ConversationMode, CurriculumGrade, CurriculumSubject } from '../../domain/curriculum.ts';
 import {
   CurriculumNotConfiguredError,
   FileTooLargeError,
@@ -26,7 +26,10 @@ export type WebClient =
   | { readonly mode: 'static'; readonly distDir: string };
 
 export interface HttpAppDeps {
-  readonly issueLiveSession: (grade?: CurriculumGrade | null) => Promise<LiveSessionGrant>;
+  readonly issueLiveSession: (
+    grade?: CurriculumGrade | null,
+    mode?: ConversationMode | null,
+  ) => Promise<LiveSessionGrant>;
   readonly runTool: (name: string, args: unknown) => Promise<unknown>;
   readonly analyzeUpload: (
     file: UploadedFile,
@@ -36,6 +39,7 @@ export interface HttpAppDeps {
     input: AddCurriculumDocumentInput,
   ) => Promise<{ displayName: string; grade: CurriculumGrade; subject: CurriculumSubject }>;
   readonly parseGrade: (raw: unknown) => CurriculumGrade | null;
+  readonly parseMode: (raw: unknown) => ConversationMode | null;
   readonly publicProfile: PublicAssistantProfile;
   readonly client: WebClient;
   readonly logError: (message: string) => void;
@@ -115,11 +119,13 @@ export function createHttpApp(deps: HttpAppDeps): Hono {
 
   app.post(API_ROUTES.token, async (c) => {
     let grade: CurriculumGrade | null = null;
+    let mode: ConversationMode | null = null;
     const rawBody = await c.req.text();
     if (rawBody.trim().length > 0) {
       try {
-        const parsed = JSON.parse(rawBody) as { grade?: unknown };
+        const parsed = JSON.parse(rawBody) as { grade?: unknown; mode?: unknown };
         grade = deps.parseGrade(parsed?.grade);
+        mode = deps.parseMode(parsed?.mode);
       } catch (error) {
         if (error instanceof InvalidRequestError) {
           return c.json({ error: error.message }, 400);
@@ -129,7 +135,7 @@ export function createHttpApp(deps: HttpAppDeps): Hono {
     }
 
     try {
-      return c.json(await deps.issueLiveSession(grade), 200);
+      return c.json(await deps.issueLiveSession(grade, mode), 200);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       deps.logError(`Failed to issue live session token: ${redactSecrets(message)}`);

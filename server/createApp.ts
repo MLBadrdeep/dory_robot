@@ -5,6 +5,7 @@ import {
   createAddCurriculumDocument,
   createAnalyzeUpload,
   parseOptionalGrade,
+  parseOptionalMode,
 } from './application/uploads.ts';
 import { toPublicProfile } from './domain/assistant.ts';
 import type { ServerConfig } from './infrastructure/config/serverConfig.ts';
@@ -62,6 +63,7 @@ export function createDoryApp(config: ServerConfig): { app: Hono; client: WebCli
       adminPasscode: config.uploads.adminPasscode,
     }),
     parseGrade: parseOptionalGrade,
+    parseMode: parseOptionalMode,
     publicProfile: toPublicProfile(config.assistant, config.audio, config.uploads.maxBytes),
     client,
     logError: (message) => console.error(`[${config.assistant.name}] ${message}`),

@@ -1,4 +1,5 @@
 import type {
+  ConversationMode,
   CurriculumGrade,
   CurriculumSubject,
   CurriculumUploadResult,
@@ -22,7 +23,7 @@ export interface ToolCallResponse {
 /** Talks to our own server. */
 export interface AssistantApi {
   getProfile(): Promise<PublicAssistantProfile>;
-  createLiveSession(grade: CurriculumGrade | null): Promise<LiveSessionGrant>;
+  createLiveSession(grade: CurriculumGrade | null, mode?: ConversationMode): Promise<LiveSessionGrant>;
   callTool(name: string, args: Readonly<Record<string, unknown>>): Promise<unknown>;
   analyzeFile(file: File, grade: CurriculumGrade | null): Promise<FileAnalysisResult>;
   uploadCurriculumFile(params: {

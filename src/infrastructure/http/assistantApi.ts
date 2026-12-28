@@ -22,12 +22,19 @@ export function createAssistantApi(fetchFn: typeof fetch = fetch): AssistantApi 
     async getProfile() {
       return readJson<PublicAssistantProfile>(await fetchFn(API_ROUTES.assistant));
     },
-    async createLiveSession(grade) {
+    async createLiveSession(grade, mode) {
+      const payload: Record<string, unknown> = {};
+      if (grade) {
+        payload.grade = grade;
+      }
+      if (mode) {
+        payload.mode = mode;
+      }
       const grant = await readJson<LiveSessionGrant>(
         await fetchFn(API_ROUTES.token, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(grade ? { grade } : {}),
+          body: JSON.stringify(payload),
         }),
       );
       if (!grant.token || !grant.model) {

@@ -230,6 +230,24 @@ export function DoryMascot({ frame, size, signal, status, muted }: Props) {
             opacity="0.45"
           />
 
+          {/* Expressive animated eyebrows */}
+          {(() => {
+            const browLift = listening ? -6 : speaking ? -4 - level * 8 : isMuted ? 2 : 0;
+            const browTilt = listening ? 4 : 0;
+            return (
+              <g
+                stroke="#1D3557"
+                strokeWidth={7}
+                strokeLinecap="round"
+                fill="none"
+                transform={`translate(0 ${browLift.toFixed(1)})`}
+              >
+                <path d={`M-74,${-54 + browTilt} Q-50,${-66 - browTilt * 0.6} -28,${-54}`} />
+                <path d={`M28,${-54} Q50,${-66 - browTilt * 0.6} 74,${-54 + browTilt}`} />
+              </g>
+            );
+          })()}
+
           {/* Eyes + cute eyelashes */}
           {isMuted || blink ? (
             <g stroke="#1D3557" strokeWidth={8} strokeLinecap="round" fill="none">

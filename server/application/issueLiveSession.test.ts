@@ -44,12 +44,13 @@ describe('buildLiveTokenRequest', () => {
     expect(now.toISOString()).toBe(NOW.toISOString());
   });
 
-  it('appends the student grade to the locked system instruction', () => {
-    const request = buildLiveTokenRequest(assistant, policy, NOW, 5);
+  it('appends the student grade and starting mode to the locked system instruction', () => {
+    const request = buildLiveTokenRequest(assistant, policy, NOW, 5, 'friend');
 
     expect(request.systemInstruction.startsWith('إنتي دوري.\n\n')).toBe(true);
     expect(request.systemInstruction).toContain('الصف الخامس الابتدائي');
     expect(request.systemInstruction).toContain('search_curriculum');
+    expect(request.systemInstruction).toContain('Friend Mode');
   });
 });
 
