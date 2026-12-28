@@ -9,6 +9,7 @@ import { GoogleGenAI } from '@google/genai';
 import {
   CURRICULUM_GRADE_LABELS,
   CURRICULUM_SUBJECT_LABELS,
+  CURRICULUM_SUBJECTS,
   isCurriculumGrade,
   isCurriculumSubject,
   type CurriculumGrade,
@@ -33,7 +34,7 @@ const rawSubject = options.get('subject');
 
 if (!filePath || !isCurriculumGrade(rawGrade) || !isCurriculumSubject(rawSubject)) {
   console.error(
-    'Usage: npm run curriculum:add -- <file> --grade <3-6> --subject <arabic|math|science|social_studies|english|islamic|christian> [--title "..."]',
+    `Usage: npm run curriculum:add -- <file> --grade <1-6> --subject <${CURRICULUM_SUBJECTS.join('|')}> [--title "..."]`,
   );
   process.exit(1);
 }

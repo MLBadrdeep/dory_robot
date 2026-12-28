@@ -44,7 +44,7 @@ export function parseOptionalGrade(raw: unknown): CurriculumGrade | null {
   }
   const value = typeof raw === 'string' ? Number(raw) : raw;
   if (!isCurriculumGrade(value)) {
-    throw new InvalidRequestError('grade must be 3, 4, 5 or 6.');
+    throw new InvalidRequestError('grade must be 1, 2, 3, 4, 5 or 6.');
   }
   return value;
 }
@@ -105,7 +105,7 @@ export function createAddCurriculumDocument(deps: AddCurriculumDocumentDeps) {
     }
     const grade = parseOptionalGrade(input.grade);
     if (!grade) {
-      throw new InvalidRequestError('grade is required (3, 4, 5 or 6).');
+      throw new InvalidRequestError('grade is required (1, 2, 3, 4, 5 or 6).');
     }
     if (!isCurriculumSubject(input.subject)) {
       throw new InvalidRequestError('subject is required.');

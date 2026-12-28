@@ -1,10 +1,10 @@
 # دوري (Dory)
 
-A real-time Egyptian Arabic voice learning companion for primary school students (grades 3–6), built with Vite, React, Remotion, Hono, and the Gemini Live API (`@google/genai`).
+A real-time Egyptian Arabic & English voice learning companion for primary school students (grades 1–6, Arabic and English editions), built with Vite, React, Remotion, Hono, and the Gemini Live API (`@google/genai`).
 
 - **Server-side ephemeral tokens** (`POST /api/token`): `GEMINI_API_KEY` stays strictly on the server; persona, voice, language, grade, and tool declarations are locked into each short-lived token.
 - **Full-duplex audio**: Streams 16 kHz mono PCM from the microphone (`AudioWorklet`) and plays 24 kHz PCM responses gaplessly with barge-in support.
-- **Official curriculum search** (`POST /api/tools/search_curriculum`): Searches indexed Egyptian Ministry of Education primary textbooks (grades 3–6) via Gemini File Search and returns grounded answers with book citations.
+- **Official curriculum search** (`POST /api/tools/search_curriculum`): Searches indexed Egyptian Ministry of Education primary textbooks (grades 1–6, Arabic and English editions) via Gemini File Search and returns grounded answers with book citations.
 - **Student & teacher uploads** (`POST /api/files/analyze`, `POST /api/curriculum/upload`): Students can share homework photos or PDFs in the live session; teachers/parents can add new files to the curriculum library using `ADMIN_UPLOAD_PASSCODE`.
 - **Read-only Google tools** (`POST /api/tools/:name`): Lets Dory read unread Gmail messages, Google Calendar events, and YouTube Analytics for your own channel via server-side OAuth 2.0.
 

@@ -15,11 +15,12 @@ const PNG: UploadedFile = {
 };
 
 describe('parseOptionalGrade', () => {
-  it('accepts 3-6 as numbers or strings and treats empty as null', () => {
-    expect(parseOptionalGrade('4')).toBe(4);
+  it('accepts 1-6 as numbers or strings and treats empty as null', () => {
+    expect(parseOptionalGrade('1')).toBe(1);
     expect(parseOptionalGrade(6)).toBe(6);
     expect(parseOptionalGrade('')).toBeNull();
     expect(parseOptionalGrade(undefined)).toBeNull();
+    expect(() => parseOptionalGrade('0')).toThrow(InvalidRequestError);
     expect(() => parseOptionalGrade('7')).toThrow(InvalidRequestError);
   });
 });

@@ -30,6 +30,37 @@ describe('toCurriculumSources', () => {
     ]);
   });
 
+  it('labels English math and science editions distinctly', () => {
+    const sources = toCurriculumSources([
+      {
+        retrievedContext: {
+          title: 'moe-g4-math-en-t1',
+          pageNumber: 5,
+          customMetadata: [
+            { key: 'grade', numericValue: 4 },
+            { key: 'subject', stringValue: 'math' },
+            { key: 'language', stringValue: 'en' },
+          ],
+        },
+      },
+      {
+        retrievedContext: {
+          title: 'moe-g5-science-en-t1',
+          pageNumber: 8,
+          customMetadata: [
+            { key: 'grade', numericValue: 5 },
+            { key: 'subject', stringValue: 'science' },
+          ],
+        },
+      },
+    ]);
+
+    expect(sources).toEqual([
+      { title: 'كتاب الرياضيات (إنجليزي) - الصف الرابع الابتدائي', grade: 4, subject: 'math', page: 5 },
+      { title: 'كتاب العلوم (إنجليزي) - الصف الخامس الابتدائي', grade: 5, subject: 'science', page: 8 },
+    ]);
+  });
+
   it('handles missing grounding metadata', () => {
     expect(toCurriculumSources(undefined)).toEqual([]);
   });

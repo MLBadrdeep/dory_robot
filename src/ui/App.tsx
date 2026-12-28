@@ -368,7 +368,7 @@ function TeacherPanel({ deps, assistantName, defaultGrade, maxBytes, onClose }: 
           <div>
             <h2>إضافة ملف للمنهج</h2>
             <p className="teacher-hint">
-              الملف هيتضاف لمكتبة {assistantName} عشان تقدر تجاوب منه للصف والمادة اللي تختارهم.
+              الملف (عربي أو إنجليزي) هيتضاف لمكتبة {assistantName} عشان تقدر تجاوب منه لكل صفوف الابتدائي (1–6) والمادة اللي تختارها.
             </p>
           </div>
         </div>

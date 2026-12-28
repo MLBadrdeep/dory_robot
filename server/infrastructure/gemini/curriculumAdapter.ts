@@ -12,13 +12,14 @@ import { CurriculumNotConfiguredError, GeminiUpstreamError } from '../../domain/
 import { uploadToFileSearchStore } from './fileSearchUpload.ts';
 
 const MAX_SOURCES = 3;
-const TOP_K = 6;
+const TOP_K = 8;
 
 const SEARCH_INSTRUCTION = [
-  'إنت مساعد بيدوّر في كتب وزارة التربية والتعليم المصرية للمرحلة الابتدائية.',
-  'جاوب على سؤال الطالب من الكتب المسترجعة بس، وبلغة عربية بسيطة تناسب طفل.',
+  'إنت مساعد بيدوّر في كتب وزارة التربية والتعليم المصرية للمرحلة الابتدائية (الصفوف 1 لـ 6، النسخ العربية والإنجليزية).',
+  'جاوب على سؤال الطالب من الكتب المسترجعة بس، وبنفس اللغة اللي الطالب سأل بيها (عربي مصري بسيط، أو إنجليزي بسيط يناسب طفل، أو مزيج بسيط من الاتنين لو بيسأل بالعربي عن مصطلح إنجليزي).',
+  'لو المعلومة من كتاب إنجليزي (English أو Math EN أو Science EN)، حافظ على الكلمات والمصطلحات والمعادلات الإنجليزية زي ما هي في الكتاب واشرحها ببساطة.',
   'اكتب الإجابة في 3 لـ 6 جمل قصيرة، واذكر الدرس أو الوحدة لو باينة في النص.',
-  'لو الإجابة مش موجودة في الكتب المسترجعة قول بوضوح: «مش لاقي ده في كتاب الوزارة».',
+  'لو الإجابة مش موجودة في الكتب المسترجعة قول بوضوح: «مش لاقي ده في كتاب الوزارة» (أو I could not find this in the ministry textbook).',
   'ما تخترعش معلومات، وما تكتبش رموز ولا markdown.',
 ].join('\n');
 
@@ -39,11 +40,16 @@ export function toCurriculumSources(chunks: readonly GroundingChunk[] | undefine
     }
     const rawGrade = metadataValue(chunk, 'grade');
     const rawSubject = metadataValue(chunk, 'subject');
+    const rawLanguage = metadataValue(chunk, 'language');
     const grade = isCurriculumGrade(Number(rawGrade)) ? (Number(rawGrade) as CurriculumSource['grade']) : null;
     const subject = isCurriculumSubject(rawSubject) ? rawSubject : null;
+    const isEnglishEdition =
+      rawLanguage === 'en' || (rawLanguage === undefined && /-en-/.test(context.title ?? ''));
     const title =
       grade && subject
-        ? `كتاب ${CURRICULUM_SUBJECT_LABELS[subject]} - ${CURRICULUM_GRADE_LABELS[grade]}`
+        ? (subject === 'math' || subject === 'science') && isEnglishEdition
+          ? `كتاب ${CURRICULUM_SUBJECT_LABELS[subject]} (إنجليزي) - ${CURRICULUM_GRADE_LABELS[grade]}`
+          : `كتاب ${CURRICULUM_SUBJECT_LABELS[subject]} - ${CURRICULUM_GRADE_LABELS[grade]}`
         : (context.title ?? 'كتاب الوزارة');
     const page = typeof context.pageNumber === 'number' ? context.pageNumber : null;
     const key = `${title}|${page ?? ''}`;

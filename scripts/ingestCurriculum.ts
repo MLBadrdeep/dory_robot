@@ -1,10 +1,11 @@
 /**
- * Downloads the official Egyptian MoE primary student books (grades 3–6, core subjects),
+ * Downloads the official Egyptian MoE primary student books (grades 1–6, core Arabic & English subjects),
  * extracts and cleans their text, and indexes it into a Gemini File Search store.
  *
  *   npm run curriculum:ingest                         # everything in scope
  *   npm run curriculum:ingest -- --grade 4            # one grade
  *   npm run curriculum:ingest -- --grade 4 --subject science
+ *   npm run curriculum:ingest -- --language en        # English editions only (ar | en)
  *   npm run curriculum:ingest -- --dry-run            # list what would be indexed
  *
  * Text (not the image-heavy PDFs) is indexed so the whole library fits the Free tier.
@@ -26,7 +27,9 @@ import { GoogleGenAI } from '@google/genai';
 import {
   CURRICULUM_GRADE_LABELS,
   CURRICULUM_SUBJECT_LABELS,
+  CURRICULUM_SUBJECTS,
   isCurriculumGrade,
+  isCurriculumLanguage,
   isCurriculumSubject,
   normalizeExtractedText,
   selectCurriculumBooks,
@@ -47,14 +50,19 @@ loadEnv();
 const { options } = parseArgs(process.argv.slice(2));
 const gradeFilter = options.has('grade') ? Number(options.get('grade')) : null;
 const subjectFilter = options.get('subject') ?? null;
+const languageFilter = options.get('language') ?? null;
 const dryRun = options.has('dry-run');
 
 if (gradeFilter !== null && !isCurriculumGrade(gradeFilter)) {
-  console.error('--grade must be 3, 4, 5 or 6');
+  console.error('--grade must be 1, 2, 3, 4, 5 or 6');
   process.exit(1);
 }
 if (subjectFilter !== null && !isCurriculumSubject(subjectFilter)) {
-  console.error('--subject must be one of arabic, math, science, social_studies, english, islamic, christian');
+  console.error(`--subject must be one of ${CURRICULUM_SUBJECTS.join(', ')}`);
+  process.exit(1);
+}
+if (languageFilter !== null && !isCurriculumLanguage(languageFilter)) {
+  console.error('--language must be ar or en');
   process.exit(1);
 }
 
@@ -102,15 +110,27 @@ async function extractBookText(book: CurriculumBook, pdfPath: string): Promise<s
     return readFileSync(textPath, 'utf8');
   }
   const { extractText, getDocumentProxy } = await import('unpdf');
-  const pdf = await getDocumentProxy(new Uint8Array(readFileSync(pdfPath)));
+  let pdf;
+  try {
+    pdf = await getDocumentProxy(new Uint8Array(readFileSync(pdfPath)));
+  } catch (error) {
+    // Re-download once if a previous interrupted run left a truncated/corrupt PDF in cache.
+    console.warn(`Cached PDF for ${book.displayName} appears invalid; re-downloading once...`);
+    rmSync(pdfPath, { force: true });
+    const freshPdfPath = await downloadPdf(book);
+    pdf = await getDocumentProxy(new Uint8Array(readFileSync(freshPdfPath)));
+    void error;
+  }
   const { text } = await extractText(pdf, { mergePages: false });
   const pages = text
     .map((page, index) => ({ page: index + 1, content: normalizeExtractedText(page) }))
     .filter((page) => page.content.length > 0)
     .map((page) => `[صفحة ${page.page}]\n${page.content}`);
 
+  const editionLabel =
+    book.language === 'en' && book.subject !== 'english' ? ' (باللغة الإنجليزية / English Edition)' : '';
   const header = [
-    `كتاب الطالب - ${CURRICULUM_SUBJECT_LABELS[book.subject]} - ${CURRICULUM_GRADE_LABELS[book.grade]} - الفصل الدراسي ${book.term === 1 ? 'الأول' : 'الثاني'}`,
+    `كتاب الطالب - ${CURRICULUM_SUBJECT_LABELS[book.subject]}${editionLabel} - ${CURRICULUM_GRADE_LABELS[book.grade]} - الفصل الدراسي ${book.term === 1 ? 'الأول' : 'الثاني'}`,
     'المصدر: المكتبة الإلكترونية لوزارة التربية والتعليم المصرية',
     `الرابط: ${book.url}`,
   ].join('\n');
@@ -126,7 +146,8 @@ async function main(): Promise<void> {
   const books = selectCurriculumBooks(catalog).filter(
     (book) =>
       (gradeFilter === null || book.grade === gradeFilter) &&
-      (subjectFilter === null || book.subject === subjectFilter),
+      (subjectFilter === null || book.subject === subjectFilter) &&
+      (languageFilter === null || book.language === languageFilter),
   );
   console.log(`Official catalog: ${catalog.length} entries -> ${books.length} books in scope.`);
 
@@ -170,6 +191,7 @@ async function main(): Promise<void> {
         customMetadata: [
           { key: 'grade', numericValue: book.grade },
           { key: 'subject', stringValue: book.subject },
+          { key: 'language', stringValue: book.language },
           { key: 'term', numericValue: book.term },
           { key: 'source', stringValue: 'moe' },
           { key: 'source_url', stringValue: book.url },

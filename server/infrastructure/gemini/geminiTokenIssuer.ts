@@ -1,5 +1,6 @@
 import { GoogleGenAI, Modality, Type, type FunctionDeclaration } from '@google/genai';
 import type { LiveTokenIssuer } from '../../application/ports.ts';
+import { CURRICULUM_SUBJECTS } from '../../domain/curriculum.ts';
 import { TokenIssuerError } from '../../domain/errors.ts';
 import type { LiveTokenRequest } from '../../domain/liveSession.ts';
 
@@ -53,21 +54,22 @@ export const DORY_TOOL_DECLARATIONS: FunctionDeclaration[] = [
   {
     name: 'search_curriculum',
     description:
-      'Searches the official Egyptian Ministry of Education primary textbooks (grades 3-6: Arabic, math, science, social studies, English, Islamic and Christian religious education) and returns a short grounded answer with the book it came from. Use it for any lesson, homework or study question before answering.',
+      'Searches the official Egyptian Ministry of Education primary textbooks (grades 1-6, both Arabic and English editions: Arabic, English, Math AR/EN, Science AR/EN, Social Studies, ICT, Islamic and Christian religious education) and returns a short grounded answer with the book it came from. Use it for any lesson, homework or study question before answering.',
     parameters: {
       type: Type.OBJECT,
       properties: {
         question: {
           type: Type.STRING,
-          description: 'The student question, rewritten clearly in Arabic.',
+          description:
+            'The student question, written clearly in Arabic or English matching the textbook language (preserve key English terms for English, Math EN, or Science EN questions).',
         },
         grade: {
           type: Type.INTEGER,
-          description: 'Student primary grade: 3, 4, 5 or 6.',
+          description: 'Student primary grade: 1, 2, 3, 4, 5 or 6.',
         },
         subject: {
           type: Type.STRING,
-          enum: ['arabic', 'math', 'science', 'social_studies', 'english', 'islamic', 'christian'],
+          enum: [...CURRICULUM_SUBJECTS],
           description: 'Optional subject to narrow the search when it is clear from the question.',
         },
       },

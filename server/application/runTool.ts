@@ -47,7 +47,7 @@ const searchCurriculumArgsSchema = z.object({
     .number()
     .int()
     .refine((value) => (CURRICULUM_GRADES as readonly number[]).includes(value), {
-      message: 'grade must be 3, 4, 5 or 6',
+      message: 'grade must be 1, 2, 3, 4, 5 or 6',
     })
     .transform((value) => value as (typeof CURRICULUM_GRADES)[number]),
   subject: z.enum(CURRICULUM_SUBJECTS).optional(),

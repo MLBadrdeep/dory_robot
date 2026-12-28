@@ -160,6 +160,9 @@ describe('runTool use case', () => {
       sources: [{ title: 'كتاب العلوم - الصف الرابع الابتدائي', grade: 4, subject: 'science', page: 12 }],
     });
 
+    await runTool('search_curriculum', { question: 'سؤال', grade: 1, subject: 'ict' });
+    expect(curriculum.search).toHaveBeenLastCalledWith({ question: 'سؤال', grade: 1, subject: 'ict' });
+
     await runTool('search_curriculum', { question: 'سؤال', grade: 6 });
     expect(curriculum.search).toHaveBeenLastCalledWith({ question: 'سؤال', grade: 6 });
   });
@@ -167,7 +170,10 @@ describe('runTool use case', () => {
   it('rejects search_curriculum with out-of-range grade, unknown subject or empty question', async () => {
     const { runTool } = makeHarness();
 
-    await expect(runTool('search_curriculum', { question: 'q', grade: 2 })).rejects.toBeInstanceOf(
+    await expect(runTool('search_curriculum', { question: 'q', grade: 0 })).rejects.toBeInstanceOf(
+      InvalidToolArgsError,
+    );
+    await expect(runTool('search_curriculum', { question: 'q', grade: 7 })).rejects.toBeInstanceOf(
       InvalidToolArgsError,
     );
     await expect(

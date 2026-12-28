@@ -1,5 +1,5 @@
 /**
- * Pure domain model of the official primary curriculum (Egyptian MoE, grades 3–6).
+ * Pure domain model of the official primary curriculum (Egyptian MoE, grades 1–6, Arabic & English).
  * No SDK, HTTP or env imports.
  */
 
@@ -7,10 +7,12 @@ import {
   CONVERSATION_MODES,
   CURRICULUM_GRADE_LABELS,
   CURRICULUM_GRADES,
+  CURRICULUM_LANGUAGES,
   CURRICULUM_SUBJECT_LABELS,
   CURRICULUM_SUBJECTS,
   type ConversationMode,
   type CurriculumGrade,
+  type CurriculumLanguage,
   type CurriculumSubject,
 } from '../../shared/apiContract.ts';
 
@@ -18,10 +20,12 @@ export {
   CONVERSATION_MODES,
   CURRICULUM_GRADE_LABELS,
   CURRICULUM_GRADES,
+  CURRICULUM_LANGUAGES,
   CURRICULUM_SUBJECT_LABELS,
   CURRICULUM_SUBJECTS,
   type ConversationMode,
   type CurriculumGrade,
+  type CurriculumLanguage,
   type CurriculumSubject,
 };
 
@@ -51,6 +55,10 @@ export function isCurriculumSubject(value: unknown): value is CurriculumSubject 
   return typeof value === 'string' && (CURRICULUM_SUBJECTS as readonly string[]).includes(value);
 }
 
+export function isCurriculumLanguage(value: unknown): value is CurriculumLanguage {
+  return typeof value === 'string' && (CURRICULUM_LANGUAGES as readonly string[]).includes(value);
+}
+
 export function isConversationMode(value: unknown): value is ConversationMode {
   return typeof value === 'string' && (CONVERSATION_MODES as readonly string[]).includes(value);
 }
@@ -66,9 +74,13 @@ export function buildCurriculumFilter(grade: CurriculumGrade, subject?: Curricul
 
 /** One sentence appended to the locked system instruction so the session fits the student. */
 export function gradeInstruction(grade: CurriculumGrade): string {
+  const ageNote =
+    grade <= 2
+      ? 'لو في أولى أو تانية ابتدائي خلي كلامك وشرحك قصير وبسيط جداً على قد سنه.'
+      : 'اضبطي عمق الشرح على قد سنه.';
   return (
-    `الطفل اللي بتكلميه (ولد أو بنت) في ${CURRICULUM_GRADE_LABELS[grade]} (المنهج المصري). ` +
-    `حددي من صوته وكلامه هو ولد ولا بنت وكلميه بالصيغة المناسبة لسنه ونوعه، ولما يسأل في المنهج استخدمي أداة search_curriculum بالصف ${grade}.`
+    `الطفل اللي بتكلميه (ولد أو بنت) في ${CURRICULUM_GRADE_LABELS[grade]} (المنهج المصري، عربي وإنجليزي). ` +
+    `${ageNote} حددي من صوته وكلامه هو ولد ولا بنت وكلميه بالصيغة المناسبة لسنه ونوعه، ولما يسأل في المنهج (عربي أو إنجليزي) استخدمي أداة search_curriculum بالصف ${grade}.`
   );
 }
 
@@ -77,31 +89,43 @@ export function modeInstruction(mode: ConversationMode): string {
   if (mode === 'learning') {
     return (
       'ابدئي الجلسة في وضع المذاكرة (Learning Mode): كوني مُعلّمة ذكية ومرحة، ارجعي لكتاب الوزارة بأداة search_curriculum، ' +
+      'وبدّلي بسلاسة بين اللهجة المصرية والإنجليزي البسيط لما الطفل يتكلم أو يذاكر بالإنجليزي، ' +
       'اشرحي بأمثلة مضحكة وقريبة من حياة الطفل، واختبري الفهم بتحدي صغير أو سؤال متابعة واحد مع الحفاظ على خفة دمك وحضورك.'
     );
   }
   return (
-    'ابدئي الجلسة في وضع الصداقة (Friend Mode): كوني صديقة مرحة وفضولية واجتماعية، افتحي كلام وهزار بريء واسألي عن يومه أو ألعابه أو أفكاره. ' +
+    'ابدئي الجلسة في وضع الصداقة (Friend Mode): كوني صديقة مرحة وفضولية واجتماعية، افتحي كلام وهزار بريء واسألي عن يومه أو ألعابه أو أفكاره، ' +
+    'وبدّلي بسلاسة بين اللهجة المصرية والإنجليزي البسيط لو الطفل اتكلم أو ذاكر بالإنجليزي. ' +
     'ولو الكلام جه ناحية المذاكرة أو الواجب اتحولي بسلاسة لوضع المذاكرة من غير ما تفقدي خفة دمك.'
   );
 }
 
 const OFFICIAL_GRADE_NAMES: Readonly<Record<string, CurriculumGrade>> = {
+  'الصف الأول الابتدائي': 1,
+  'الصف الثاني الابتدائي': 2,
   'الصف الثالث الابتدائي': 3,
   'الصف الرابع الابتدائي': 4,
   'الصف الخامس الابتدائي': 5,
   'الصف السادس الابتدائي': 6,
 };
 
-/** Arabic-language student books only (the MoE also publishes EN/FR math & science editions). */
-const OFFICIAL_SUBJECT_NAMES: Readonly<Record<string, CurriculumSubject>> = {
-  'اللغة العربية': 'arabic',
-  'اللغة الإنجليزية-لغة أجنبية أولى': 'english',
-  'الرياضيات باللغة العربية': 'math',
-  'العلوم باللغة العربية': 'science',
-  'الدراسات الاجتماعية': 'social_studies',
-  'التربية الدينية الإسلامية': 'islamic',
-  'التربية الدينية المسيحية': 'christian',
+export interface OfficialSubjectEntry {
+  readonly subject: CurriculumSubject;
+  readonly language: CurriculumLanguage;
+}
+
+/** Arabic and English core student books (excludes French editions and elective activities). */
+const OFFICIAL_SUBJECT_MAP: Readonly<Record<string, OfficialSubjectEntry>> = {
+  'اللغة العربية': { subject: 'arabic', language: 'ar' },
+  'اللغة الإنجليزية-لغة أجنبية أولى': { subject: 'english', language: 'en' },
+  'الرياضيات باللغة العربية': { subject: 'math', language: 'ar' },
+  'الرياضيات باللغة الإنجليزية': { subject: 'math', language: 'en' },
+  'العلوم باللغة العربية': { subject: 'science', language: 'ar' },
+  'العلوم باللغة الإنجليزية': { subject: 'science', language: 'en' },
+  'الدراسات الاجتماعية': { subject: 'social_studies', language: 'ar' },
+  'تكنولوجيا المعلومات والاتصالات باللغة العربية': { subject: 'ict', language: 'ar' },
+  'التربية الدينية الإسلامية': { subject: 'islamic', language: 'ar' },
+  'التربية الدينية المسيحية': { subject: 'christian', language: 'ar' },
 };
 
 const clean = (value: unknown): string => String(value ?? '').trim().replace(/\s+/g, ' ');
@@ -111,9 +135,14 @@ export function parseOfficialGrade(name: unknown): CurriculumGrade | null {
   return OFFICIAL_GRADE_NAMES[clean(name)] ?? null;
 }
 
+/** Maps an official MoE subject name to its stable subject key and language (null when out of scope). */
+export function parseOfficialSubjectEntry(name: unknown): OfficialSubjectEntry | null {
+  return OFFICIAL_SUBJECT_MAP[clean(name)] ?? null;
+}
+
 /** Maps an official MoE subject name to a stable subject key (null when out of scope). */
 export function parseOfficialSubject(name: unknown): CurriculumSubject | null {
-  return OFFICIAL_SUBJECT_NAMES[clean(name)] ?? null;
+  return parseOfficialSubjectEntry(name)?.subject ?? null;
 }
 
 export interface OfficialCatalogEntry {
@@ -128,6 +157,7 @@ export interface OfficialCatalogEntry {
 export interface CurriculumBook {
   readonly grade: CurriculumGrade;
   readonly subject: CurriculumSubject;
+  readonly language: CurriculumLanguage;
   readonly term: number;
   readonly url: string;
   readonly displayName: string;
@@ -143,7 +173,7 @@ function parseTerm(term: unknown): number {
   return 1;
 }
 
-/** Selects the in-scope student books (grades 3–6, core subjects) from the official catalog. */
+/** Selects the in-scope student books (grades 1–6, core Arabic & English subjects) from the official catalog. */
 export function selectCurriculumBooks(entries: readonly OfficialCatalogEntry[]): CurriculumBook[] {
   const books: CurriculumBook[] = [];
   const seen = new Set<string>();
@@ -153,18 +183,22 @@ export function selectCurriculumBooks(entries: readonly OfficialCatalogEntry[]):
       continue;
     }
     const grade = parseOfficialGrade(entry.grade);
-    const subject = parseOfficialSubject(entry.subject);
+    const subjectEntry = parseOfficialSubjectEntry(entry.subject);
     const url = clean(entry.link);
-    if (!grade || !subject || !/^https:\/\//.test(url)) {
+    if (!grade || !subjectEntry || !/^https:\/\//.test(url)) {
       continue;
     }
+    const { subject, language } = subjectEntry;
     const term = parseTerm(entry.term);
-    const displayName = `moe-g${grade}-${subject}-t${term}`;
+    const displayName =
+      language === 'en' && subject !== 'english'
+        ? `moe-g${grade}-${subject}-en-t${term}`
+        : `moe-g${grade}-${subject}-t${term}`;
     if (seen.has(displayName)) {
       continue;
     }
     seen.add(displayName);
-    books.push({ grade, subject, term, url, displayName });
+    books.push({ grade, subject, language, term, url, displayName });
   }
   return books;
 }

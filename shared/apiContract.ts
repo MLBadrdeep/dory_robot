@@ -15,8 +15,12 @@ export const TOOL_NAMES = [
 export type ToolName = (typeof TOOL_NAMES)[number];
 
 /** Primary grades covered by the official curriculum library. */
-export const CURRICULUM_GRADES = [3, 4, 5, 6] as const;
+export const CURRICULUM_GRADES = [1, 2, 3, 4, 5, 6] as const;
 export type CurriculumGrade = (typeof CURRICULUM_GRADES)[number];
+
+/** Textbook edition languages supported by the official curriculum library. */
+export const CURRICULUM_LANGUAGES = ['ar', 'en'] as const;
+export type CurriculumLanguage = (typeof CURRICULUM_LANGUAGES)[number];
 
 /** Intertwined conversation modes for Dory. */
 export const CONVERSATION_MODES = ['friend', 'learning'] as const;
@@ -25,10 +29,11 @@ export type ConversationMode = (typeof CONVERSATION_MODES)[number];
 /** Stable subject keys stored as File Search metadata. */
 export const CURRICULUM_SUBJECTS = [
   'arabic',
+  'english',
   'math',
   'science',
   'social_studies',
-  'english',
+  'ict',
   'islamic',
   'christian',
 ] as const;
@@ -36,6 +41,8 @@ export type CurriculumSubject = (typeof CURRICULUM_SUBJECTS)[number];
 
 /** Arabic display labels for grades and subjects (UI + model prompts). */
 export const CURRICULUM_GRADE_LABELS: Readonly<Record<CurriculumGrade, string>> = {
+  1: 'الصف الأول الابتدائي',
+  2: 'الصف الثاني الابتدائي',
   3: 'الصف الثالث الابتدائي',
   4: 'الصف الرابع الابتدائي',
   5: 'الصف الخامس الابتدائي',
@@ -44,10 +51,11 @@ export const CURRICULUM_GRADE_LABELS: Readonly<Record<CurriculumGrade, string>> 
 
 export const CURRICULUM_SUBJECT_LABELS: Readonly<Record<CurriculumSubject, string>> = {
   arabic: 'اللغة العربية',
+  english: 'اللغة الإنجليزية',
   math: 'الرياضيات',
   science: 'العلوم',
   social_studies: 'الدراسات الاجتماعية',
-  english: 'اللغة الإنجليزية',
+  ict: 'تكنولوجيا المعلومات والاتصالات',
   islamic: 'التربية الدينية الإسلامية',
   christian: 'التربية الدينية المسيحية',
 };
