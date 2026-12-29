@@ -23,6 +23,10 @@ interface Props {
 
 const TOOL_KID_LABELS: Readonly<Record<string, string>> = {
   search_curriculum: '📖 بتدوّر في كتاب الوزارة…',
+  save_child_profile: '💾 بتحفظ بياناتك على الجهاز…',
+  social_list_posts: '📱 بتبص على البوستات…',
+  social_create_post: '✍️ بتنشر البوست…',
+  social_like_post: '❤️ بتعمل لايك…',
   get_unread_emails: '📧 بتبص على الإيميلات…',
   get_calendar_events: '📅 بتبص على الجدول…',
   get_youtube_analytics: '📺 بتبص على يوتيوب…',

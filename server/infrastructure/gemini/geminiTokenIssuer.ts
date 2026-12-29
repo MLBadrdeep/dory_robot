@@ -76,6 +76,63 @@ export const DORY_TOOL_DECLARATIONS: FunctionDeclaration[] = [
       required: ['question', 'grade'],
     },
   },
+  {
+    name: 'save_child_profile',
+    description:
+      'Saves or updates the child profile on this device so Dory remembers their name, gender, grade, likes, favorite games, and friends in every future call. Call it immediately whenever the child shares or corrects any of these details.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        name: { type: Type.STRING, description: 'The child first name or nickname.' },
+        gender: { type: Type.STRING, enum: ['boy', 'girl'], description: 'Whether the child is a boy or girl.' },
+        grade: { type: Type.INTEGER, description: 'Primary grade 1 to 6.' },
+        likes: { type: Type.STRING, description: 'Things the child loves (subjects, hobbies, animals, foods, topics).' },
+        favoriteGames: { type: Type.STRING, description: 'Games the child always plays.' },
+        friends: { type: Type.STRING, description: 'Names of the child friends.' },
+      },
+    },
+  },
+  {
+    name: 'social_list_posts',
+    description:
+      'Lists recent posts from the connected Facebook Page or Instagram Professional account so Dory can read or discuss them before liking.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        platform: { type: Type.STRING, enum: ['facebook', 'instagram'], description: 'Social platform to read.' },
+        limit: { type: Type.INTEGER, description: 'How many recent posts to return (1 to 10).' },
+      },
+      required: ['platform'],
+    },
+  },
+  {
+    name: 'social_create_post',
+    description:
+      'Writes and publishes a post on the connected Facebook Page or Instagram Professional account. MANDATORY: read the exact post text aloud and get explicit verbal confirmation first, then pass confirmed=true. Instagram requires a public HTTPS imageUrl.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        platform: { type: Type.STRING, enum: ['facebook', 'instagram'], description: 'Target platform.' },
+        message: { type: Type.STRING, description: 'Kid-safe post caption/text in Arabic or English.' },
+        imageUrl: { type: Type.STRING, description: 'Public HTTPS image URL (required for Instagram, optional for Facebook).' },
+        confirmed: { type: Type.BOOLEAN, description: 'Must be true ONLY after the user explicitly approves publishing this exact text.' },
+      },
+      required: ['platform', 'message', 'confirmed'],
+    },
+  },
+  {
+    name: 'social_like_post',
+    description:
+      'Likes a post on the connected Facebook Page by postId. Note: Meta official Instagram Graph API does not allow automated likes on Instagram.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        platform: { type: Type.STRING, enum: ['facebook', 'instagram'], description: 'Target platform (likes supported on facebook).' },
+        postId: { type: Type.STRING, description: 'The ID of the post returned by social_list_posts.' },
+      },
+      required: ['platform', 'postId'],
+    },
+  },
 ];
 
 /**

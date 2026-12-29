@@ -2,7 +2,12 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { parseOptionalGrade, parseOptionalMode } from '../../application/uploads.ts';
+import {
+  parseOptionalGrade,
+  parseOptionalMode,
+  parseOptionalProfile,
+  parseOptionalSocialSummary,
+} from '../../application/uploads.ts';
 import type { PublicAssistantProfile } from '../../domain/assistant.ts';
 import type { ConversationMode, CurriculumGrade } from '../../domain/curriculum.ts';
 import {
@@ -44,6 +49,12 @@ function makeApp(overrides: Partial<HttpAppDeps> = {}) {
     addCurriculumDocument: async () => ({ displayName: 'teacher: doc', grade: 4, subject: 'science' }),
     parseGrade: parseOptionalGrade,
     parseMode: parseOptionalMode,
+    parseProfile: parseOptionalProfile,
+    parseSocialSummary: parseOptionalSocialSummary,
+    verifySocial: async (creds) => ({
+      facebook: Boolean(creds.facebookPageId && creds.facebookAccessToken),
+      instagram: Boolean(creds.instagramUserId && creds.instagramAccessToken),
+    }),
     publicProfile: PROFILE,
     client: DEV_CLIENT,
     logError: (message) => logged.push(message),
@@ -312,6 +323,18 @@ describe('API routes', () => {
       body: uploadForm({ grade: '4', subject: 'science' }),
     });
     expect(wrong.status).toBe(401);
+  });
+
+  it('POST /api/social/verify reads social headers and reports connection status', async () => {
+    const res = await makeApp().app.request('/api/social/verify', {
+      method: 'POST',
+      headers: {
+        'x-dory-fb-page-id': '123',
+        'x-dory-fb-token': 'EAAFakeToken',
+      },
+    });
+    expect(res.status).toBe(200);
+    await expect(res.json()).resolves.toEqual({ facebook: true, instagram: false });
   });
 
   it('unknown /api routes are 404 and never redirected', async () => {

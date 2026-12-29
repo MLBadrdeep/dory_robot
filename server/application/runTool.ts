@@ -1,6 +1,8 @@
 import { z } from 'zod';
+import { SOCIAL_PLATFORMS } from '../../shared/apiContract.ts';
 import { CURRICULUM_GRADES, CURRICULUM_SUBJECTS } from '../domain/curriculum.ts';
 import { InvalidToolArgsError, UnknownToolError } from '../domain/errors.ts';
+import type { SocialCredentials } from '../domain/social.ts';
 import {
   computeCalendarWindow,
   computeYouTubeDateRange,
@@ -15,6 +17,7 @@ import type {
   Clock,
   CurriculumSearcher,
   GmailReader,
+  SocialGateway,
   YouTubeAnalyticsReader,
 } from './ports.ts';
 
@@ -23,6 +26,7 @@ export interface RunToolDeps {
   readonly calendar: CalendarReader;
   readonly youtube: YouTubeAnalyticsReader;
   readonly curriculum: CurriculumSearcher;
+  readonly social?: SocialGateway;
   readonly clock: Clock;
   readonly limits: ToolLimits;
 }
@@ -53,6 +57,23 @@ const searchCurriculumArgsSchema = z.object({
   subject: z.enum(CURRICULUM_SUBJECTS).optional(),
 });
 
+const socialListPostsArgsSchema = z.object({
+  platform: z.enum(SOCIAL_PLATFORMS),
+  limit: z.coerce.number().int().min(1).max(10).optional(),
+});
+
+const socialCreatePostArgsSchema = z.object({
+  platform: z.enum(SOCIAL_PLATFORMS),
+  message: z.string().trim().min(1).max(1000),
+  imageUrl: z.string().trim().url().optional(),
+  confirmed: z.boolean(),
+});
+
+const socialLikePostArgsSchema = z.object({
+  platform: z.enum(SOCIAL_PLATFORMS),
+  postId: z.string().trim().min(1).max(120),
+});
+
 function parseArgs<T>(schema: z.ZodType<T>, rawArgs: unknown): T {
   const normalized = rawArgs === undefined || rawArgs === null ? {} : rawArgs;
   const result = schema.safeParse(normalized);
@@ -63,11 +84,11 @@ function parseArgs<T>(schema: z.ZodType<T>, rawArgs: unknown): T {
   return result.data;
 }
 
-/** Use case: validates tool name and arguments, queries read-only Google ports, and shapes compact JSON. */
+/** Use case: validates tool name and arguments, queries Google/Curriculum/Meta ports, and shapes compact JSON. */
 export function createRunTool(
   deps: RunToolDeps,
-): (name: string, rawArgs: unknown) => Promise<unknown> {
-  return async (name: string, rawArgs: unknown): Promise<unknown> => {
+): (name: string, rawArgs: unknown, socialCreds?: SocialCredentials) => Promise<unknown> {
+  return async (name: string, rawArgs: unknown, socialCreds?: SocialCredentials): Promise<unknown> => {
     if (!isToolName(name)) {
       throw new UnknownToolError(name);
     }
@@ -125,6 +146,42 @@ export function createRunTool(
           answer: result.answer,
           sources: result.sources,
         };
+      }
+
+      case 'social_list_posts': {
+        if (!deps.social) {
+          throw new UnknownToolError(name);
+        }
+        const args = parseArgs(socialListPostsArgsSchema, rawArgs);
+        const posts = await deps.social.listPosts(
+          { platform: args.platform, limit: args.limit ?? 5 },
+          socialCreds,
+        );
+        return { platform: args.platform, posts };
+      }
+
+      case 'social_create_post': {
+        if (!deps.social) {
+          throw new UnknownToolError(name);
+        }
+        const args = parseArgs(socialCreatePostArgsSchema, rawArgs);
+        return deps.social.createPost(
+          {
+            platform: args.platform,
+            message: args.message,
+            ...(args.imageUrl ? { imageUrl: args.imageUrl } : {}),
+            confirmed: args.confirmed,
+          },
+          socialCreds,
+        );
+      }
+
+      case 'social_like_post': {
+        if (!deps.social) {
+          throw new UnknownToolError(name);
+        }
+        const args = parseArgs(socialLikePostArgsSchema, rawArgs);
+        return deps.social.likePost({ platform: args.platform, postId: args.postId }, socialCreds);
       }
     }
   };

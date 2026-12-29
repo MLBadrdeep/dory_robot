@@ -6,6 +6,8 @@ import {
   createAnalyzeUpload,
   parseOptionalGrade,
   parseOptionalMode,
+  parseOptionalProfile,
+  parseOptionalSocialSummary,
 } from './application/uploads.ts';
 import { toPublicProfile } from './domain/assistant.ts';
 import type { ServerConfig } from './infrastructure/config/serverConfig.ts';
@@ -16,6 +18,7 @@ import { createCalendarAdapter } from './infrastructure/google/calendarAdapter.t
 import { createGmailAdapter } from './infrastructure/google/gmailAdapter.ts';
 import { createGoogleAuthClient } from './infrastructure/google/googleAuthClient.ts';
 import { createYouTubeAnalyticsAdapter } from './infrastructure/google/youtubeAnalyticsAdapter.ts';
+import { createMetaSocialAdapter } from './infrastructure/meta/metaSocialAdapter.ts';
 import { createHttpApp, type WebClient } from './interface/http/app.ts';
 
 /**
@@ -25,6 +28,7 @@ import { createHttpApp, type WebClient } from './interface/http/app.ts';
 export function createDoryApp(config: ServerConfig): { app: Hono; client: WebClient } {
   const clock = () => new Date();
   const getGoogleAuth = createGoogleAuthClient(config.google);
+  const social = createMetaSocialAdapter({ defaults: config.social });
 
   const client: WebClient =
     config.client.mode === 'dev'
@@ -47,9 +51,11 @@ export function createDoryApp(config: ServerConfig): { app: Hono; client: WebCli
         model: config.curriculum.model,
         storeName: config.curriculum.storeName,
       }),
+      social,
       clock,
       limits: config.tools,
     }),
+    verifySocial: (socialCreds) => social.verify(socialCreds),
     analyzeUpload: createAnalyzeUpload({
       analyzer: createFileAnalyzer({ apiKey: config.geminiApiKey, model: config.uploads.analysisModel }),
       maxBytes: config.uploads.maxBytes,
@@ -64,6 +70,8 @@ export function createDoryApp(config: ServerConfig): { app: Hono; client: WebCli
     }),
     parseGrade: parseOptionalGrade,
     parseMode: parseOptionalMode,
+    parseProfile: parseOptionalProfile,
+    parseSocialSummary: parseOptionalSocialSummary,
     publicProfile: toPublicProfile(config.assistant, config.audio, config.uploads.maxBytes),
     client,
     logError: (message) => console.error(`[${config.assistant.name}] ${message}`),

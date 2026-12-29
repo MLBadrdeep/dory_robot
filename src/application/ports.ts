@@ -1,4 +1,5 @@
 import type {
+  ChildProfile,
   ConversationMode,
   CurriculumGrade,
   CurriculumSubject,
@@ -6,7 +7,16 @@ import type {
   FileAnalysisResult,
   LiveSessionGrant,
   PublicAssistantProfile,
+  SocialConnectionSummary,
+  SocialVerifyResult,
 } from '../../shared/apiContract.ts';
+
+export interface SocialHeaderCredentials {
+  readonly facebookPageId?: string;
+  readonly facebookToken?: string;
+  readonly instagramUserId?: string;
+  readonly instagramToken?: string;
+}
 
 export interface ToolCallInvocation {
   readonly id: string;
@@ -23,8 +33,18 @@ export interface ToolCallResponse {
 /** Talks to our own server. */
 export interface AssistantApi {
   getProfile(): Promise<PublicAssistantProfile>;
-  createLiveSession(grade: CurriculumGrade | null, mode?: ConversationMode): Promise<LiveSessionGrant>;
-  callTool(name: string, args: Readonly<Record<string, unknown>>): Promise<unknown>;
+  createLiveSession(
+    grade: CurriculumGrade | null,
+    mode?: ConversationMode,
+    profile?: Partial<ChildProfile>,
+    socialConnected?: SocialConnectionSummary,
+  ): Promise<LiveSessionGrant>;
+  callTool(
+    name: string,
+    args: Readonly<Record<string, unknown>>,
+    socialCreds?: SocialHeaderCredentials,
+  ): Promise<unknown>;
+  verifySocial(socialCreds: SocialHeaderCredentials): Promise<SocialVerifyResult>;
   analyzeFile(file: File, grade: CurriculumGrade | null): Promise<FileAnalysisResult>;
   uploadCurriculumFile(params: {
     readonly file: File;

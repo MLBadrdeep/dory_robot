@@ -38,6 +38,13 @@ export interface UploadsConfig {
   readonly adminPasscode: string;
 }
 
+export interface SocialEnvConfig {
+  readonly facebookPageId: string | null;
+  readonly facebookAccessToken: string | null;
+  readonly instagramUserId: string | null;
+  readonly instagramAccessToken: string | null;
+}
+
 export interface ServerConfig {
   readonly geminiApiKey: string;
   readonly assistant: AssistantProfile;
@@ -56,6 +63,7 @@ export interface ServerConfig {
   readonly tools: ToolsConfig;
   readonly curriculum: CurriculumConfig;
   readonly uploads: UploadsConfig;
+  readonly social: SocialEnvConfig;
 }
 
 const ADMIN_PASSCODE_PLACEHOLDER = 'your_admin_upload_passcode_here';
@@ -125,11 +133,15 @@ export function loadServerConfig(env: EnvSource): ServerConfig {
     problems.push('GOOGLE_OAUTH_CLIENT_SECRET still has the placeholder value');
   }
 
-  const rawRefreshToken = env.GOOGLE_OAUTH_REFRESH_TOKEN?.trim();
-  const refreshToken = rawRefreshToken ? rawRefreshToken : null;
+  const optional = (key: string): string | null => {
+    const value = env[key]?.trim();
+    return value ? value : null;
+  };
 
-  const rawStoreName = env.CURRICULUM_FILE_SEARCH_STORE?.trim();
-  const curriculumStoreName = rawStoreName ? rawStoreName : null;
+  const rawRefreshToken = optional('GOOGLE_OAUTH_REFRESH_TOKEN');
+  const refreshToken = rawRefreshToken;
+
+  const curriculumStoreName = optional('CURRICULUM_FILE_SEARCH_STORE');
   if (curriculumStoreName && !curriculumStoreName.startsWith('fileSearchStores/')) {
     problems.push(
       `CURRICULUM_FILE_SEARCH_STORE must look like fileSearchStores/<id> (got "${curriculumStoreName}")`,
@@ -198,6 +210,12 @@ export function loadServerConfig(env: EnvSource): ServerConfig {
       analysisModel: text('FILE_ANALYSIS_MODEL'),
       maxBytes: positiveInt('UPLOAD_MAX_BYTES'),
       adminPasscode,
+    },
+    social: {
+      facebookPageId: optional('META_FACEBOOK_PAGE_ID'),
+      facebookAccessToken: optional('META_FACEBOOK_ACCESS_TOKEN'),
+      instagramUserId: optional('META_INSTAGRAM_USER_ID'),
+      instagramAccessToken: optional('META_INSTAGRAM_ACCESS_TOKEN'),
     },
   };
 

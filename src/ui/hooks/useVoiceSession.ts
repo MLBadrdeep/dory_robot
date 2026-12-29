@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
+  ChildProfile,
   ConversationMode,
   CurriculumGrade,
   PublicAssistantProfile,
@@ -12,6 +13,11 @@ import type {
   ToolCallInvocation,
   ToolCallResponse,
 } from '../../application/ports.ts';
+import {
+  EMPTY_SOCIAL_CONFIG,
+  toSocialSummary,
+  type StoredSocialConfig,
+} from '../../domain/deviceProfile.ts';
 import {
   buildOpeningPrompt,
   buildSilenceNudgePrompt,
@@ -51,6 +57,9 @@ export function useVoiceSession(
   profile: PublicAssistantProfile,
   grade: CurriculumGrade | null = null,
   mode: ConversationMode = 'friend',
+  childProfile: ChildProfile | null = null,
+  socialConfig: StoredSocialConfig = EMPTY_SOCIAL_CONFIG,
+  onSaveChildProfile?: (patch: Readonly<Record<string, unknown>>) => ChildProfile,
 ): VoiceSessionState {
   const [status, setStatus] = useState<SessionStatus>('idle');
   const [muted, setMuted] = useState(false);
@@ -60,6 +69,9 @@ export function useVoiceSession(
   const statusRef = useRef<SessionStatus>('idle');
   const mutedRef = useRef(false);
   const modeRef = useRef<ConversationMode>(mode);
+  const childProfileRef = useRef<ChildProfile | null>(childProfile);
+  const socialConfigRef = useRef<StoredSocialConfig>(socialConfig);
+  const onSaveProfileRef = useRef(onSaveChildProfile);
   const connectionRef = useRef<LiveConnection | null>(null);
   const inputRef = useRef<AudioInput | null>(null);
   const outputRef = useRef<AudioOutput | null>(null);
@@ -75,6 +87,18 @@ export function useVoiceSession(
   useEffect(() => {
     modeRef.current = mode;
   }, [mode]);
+
+  useEffect(() => {
+    childProfileRef.current = childProfile;
+  }, [childProfile]);
+
+  useEffect(() => {
+    socialConfigRef.current = socialConfig;
+  }, [socialConfig]);
+
+  useEffect(() => {
+    onSaveProfileRef.current = onSaveChildProfile;
+  }, [onSaveChildProfile]);
 
   const updateStatus = useCallback((next: SessionStatus) => {
     statusRef.current = next;
@@ -152,7 +176,18 @@ export function useVoiceSession(
         const responses: ToolCallResponse[] = await Promise.all(
           calls.map(async (call, index): Promise<ToolCallResponse> => {
             try {
-              const result = await deps.api.callTool(call.name, call.args);
+              if (call.name === 'save_child_profile') {
+                const updated = onSaveProfileRef.current?.(call.args);
+                if (updated) {
+                  childProfileRef.current = updated;
+                }
+                return {
+                  id: call.id,
+                  name: call.name,
+                  response: { saved: true, ...(updated ? { profile: updated } : {}) },
+                };
+              }
+              const result = await deps.api.callTool(call.name, call.args, socialConfigRef.current);
               return {
                 id: call.id,
                 name: call.name,
@@ -225,7 +260,12 @@ export function useVoiceSession(
 
     try {
       await resumed;
-      const grant = await deps.api.createLiveSession(grade, modeRef.current);
+      const grant = await deps.api.createLiveSession(
+        grade,
+        modeRef.current,
+        childProfileRef.current ?? undefined,
+        toSocialSummary(socialConfigRef.current),
+      );
       if (manualDisconnectRef.current) {
         await cleanupResources();
         return;
@@ -312,7 +352,7 @@ export function useVoiceSession(
       const flushed = flushPendingContext(connection);
       if (flushed === 0 && !manualDisconnectRef.current) {
         try {
-          connection.sendText(buildOpeningPrompt(modeRef.current, grade));
+          connection.sendText(buildOpeningPrompt(modeRef.current, grade, childProfileRef.current));
         } catch {
           // Socket may already be closing.
         }

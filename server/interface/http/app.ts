@@ -3,7 +3,12 @@ import { join } from 'node:path';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { Hono, type Context } from 'hono';
 import { cors } from 'hono/cors';
-import { ADMIN_PASSCODE_HEADER, API_ROUTES } from '../../../shared/apiContract.ts';
+import { ADMIN_PASSCODE_HEADER, API_ROUTES, SOCIAL_HEADERS } from '../../../shared/apiContract.ts';
+import type {
+  ChildProfile,
+  SocialConnectionSummary,
+  SocialVerifyResult,
+} from '../../../shared/apiContract.ts';
 import type { UploadedFile } from '../../application/ports.ts';
 import type { AddCurriculumDocumentInput } from '../../application/uploads.ts';
 import type { PublicAssistantProfile } from '../../domain/assistant.ts';
@@ -14,11 +19,13 @@ import {
   GoogleAuthMissingError,
   InvalidRequestError,
   InvalidToolArgsError,
+  SocialNotConnectedError,
   UnauthorizedError,
   UnknownToolError,
   UnsupportedFileTypeError,
 } from '../../domain/errors.ts';
 import type { LiveSessionGrant } from '../../domain/liveSession.ts';
+import type { SocialCredentials } from '../../domain/social.ts';
 
 /** How non-API requests are answered: redirect to the Vite dev server, or serve the build. */
 export type WebClient =
@@ -29,8 +36,15 @@ export interface HttpAppDeps {
   readonly issueLiveSession: (
     grade?: CurriculumGrade | null,
     mode?: ConversationMode | null,
+    profile?: Partial<ChildProfile>,
+    socialConnected?: SocialConnectionSummary,
   ) => Promise<LiveSessionGrant>;
-  readonly runTool: (name: string, args: unknown) => Promise<unknown>;
+  readonly runTool: (
+    name: string,
+    args: unknown,
+    socialCreds?: SocialCredentials,
+  ) => Promise<unknown>;
+  readonly verifySocial?: (socialCreds: SocialCredentials) => Promise<SocialVerifyResult>;
   readonly analyzeUpload: (
     file: UploadedFile,
     grade: unknown,
@@ -40,13 +54,24 @@ export interface HttpAppDeps {
   ) => Promise<{ displayName: string; grade: CurriculumGrade; subject: CurriculumSubject }>;
   readonly parseGrade: (raw: unknown) => CurriculumGrade | null;
   readonly parseMode: (raw: unknown) => ConversationMode | null;
+  readonly parseProfile?: (raw: unknown) => Partial<ChildProfile> | undefined;
+  readonly parseSocialSummary?: (raw: unknown) => SocialConnectionSummary | undefined;
   readonly publicProfile: PublicAssistantProfile;
   readonly client: WebClient;
   readonly logError: (message: string) => void;
 }
 
 const SECRET_PATTERN =
-  /(AIza[0-9A-Za-z_-]+|ya29\.[0-9A-Za-z._-]+|1\/\/[0-9A-Za-z._-]+|GOCSPX-[0-9A-Za-z_-]+|Bearer\s+[0-9A-Za-z._-]+)/g;
+  /(AIza[0-9A-Za-z_-]+|ya29\.[0-9A-Za-z._-]+|1\/\/[0-9A-Za-z._-]+|GOCSPX-[0-9A-Za-z_-]+|EAA[0-9A-Za-z_-]+|Bearer\s+[0-9A-Za-z._-]+)/g;
+
+function readSocialHeaders(c: Context): SocialCredentials {
+  return {
+    facebookPageId: c.req.header(SOCIAL_HEADERS.facebookPageId) ?? null,
+    facebookAccessToken: c.req.header(SOCIAL_HEADERS.facebookToken) ?? null,
+    instagramUserId: c.req.header(SOCIAL_HEADERS.instagramUserId) ?? null,
+    instagramAccessToken: c.req.header(SOCIAL_HEADERS.instagramToken) ?? null,
+  };
+}
 
 function redactSecrets(message: string): string {
   return message.replace(SECRET_PATTERN, '[REDACTED]');
@@ -88,7 +113,11 @@ export function createHttpApp(deps: HttpAppDeps): Hono {
 
   /** Maps domain errors to HTTP responses; unexpected errors are logged (redacted) and hidden. */
   const fail = (c: Context, error: unknown, context: string, fallback: string) => {
-    if (error instanceof InvalidRequestError || error instanceof InvalidToolArgsError) {
+    if (
+      error instanceof InvalidRequestError ||
+      error instanceof InvalidToolArgsError ||
+      error instanceof SocialNotConnectedError
+    ) {
       return c.json({ error: error.message }, 400);
     }
     if (error instanceof UnauthorizedError || error instanceof GoogleAuthMissingError) {
@@ -120,12 +149,21 @@ export function createHttpApp(deps: HttpAppDeps): Hono {
   app.post(API_ROUTES.token, async (c) => {
     let grade: CurriculumGrade | null = null;
     let mode: ConversationMode | null = null;
+    let profile: Partial<ChildProfile> | undefined;
+    let socialConnected: SocialConnectionSummary | undefined;
     const rawBody = await c.req.text();
     if (rawBody.trim().length > 0) {
       try {
-        const parsed = JSON.parse(rawBody) as { grade?: unknown; mode?: unknown };
+        const parsed = JSON.parse(rawBody) as {
+          grade?: unknown;
+          mode?: unknown;
+          profile?: unknown;
+          socialConnected?: unknown;
+        };
         grade = deps.parseGrade(parsed?.grade);
         mode = deps.parseMode(parsed?.mode);
+        profile = deps.parseProfile?.(parsed?.profile);
+        socialConnected = deps.parseSocialSummary?.(parsed?.socialConnected);
       } catch (error) {
         if (error instanceof InvalidRequestError) {
           return c.json({ error: error.message }, 400);
@@ -135,7 +173,7 @@ export function createHttpApp(deps: HttpAppDeps): Hono {
     }
 
     try {
-      return c.json(await deps.issueLiveSession(grade, mode), 200);
+      return c.json(await deps.issueLiveSession(grade, mode, profile, socialConnected), 200);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       deps.logError(`Failed to issue live session token: ${redactSecrets(message)}`);
@@ -157,12 +195,27 @@ export function createHttpApp(deps: HttpAppDeps): Hono {
     }
 
     try {
-      const result = await deps.runTool(toolName, rawArgs);
+      const result = await deps.runTool(toolName, rawArgs, readSocialHeaders(c));
       return c.json(result, 200);
     } catch (error) {
       const fallback =
-        toolName === 'search_curriculum' ? 'Curriculum search failed.' : 'Google service request failed.';
+        toolName === 'search_curriculum'
+          ? 'Curriculum search failed.'
+          : toolName.startsWith('social_')
+            ? 'Meta social request failed.'
+            : 'Google service request failed.';
       return fail(c, error, `Tool "${toolName}" failed`, fallback);
+    }
+  });
+
+  app.post(API_ROUTES.socialVerify, async (c) => {
+    if (!deps.verifySocial) {
+      return c.json({ facebook: false, instagram: false }, 200);
+    }
+    try {
+      return c.json(await deps.verifySocial(readSocialHeaders(c)), 200);
+    } catch (error) {
+      return fail(c, error, 'Social verification failed', 'Could not verify social connection.');
     }
   });
 

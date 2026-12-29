@@ -24,17 +24,53 @@ describe('createAssistantApi', () => {
     await expect(api.createLiveSession(null)).rejects.toThrow('Failed to issue live session token.');
   });
 
-  it('sends the selected grade and mode when creating a live session', async () => {
+  it('sends the selected grade, mode, profile and social summary when creating a live session', async () => {
     const grant = { token: 't', model: 'm', apiVersion: 'v1alpha', expiresAt: 'x' };
     const fetchSpy = vi.fn(async () => new Response(JSON.stringify(grant), { status: 200 }));
     const api = createAssistantApi(fetchSpy as unknown as typeof fetch);
 
-    await api.createLiveSession(4, 'learning');
+    await api.createLiveSession(
+      4,
+      'learning',
+      { name: 'آدم', gender: 'boy' },
+      { facebook: true, instagram: false },
+    );
 
     expect(fetchSpy).toHaveBeenCalledWith('/api/token', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ grade: 4, mode: 'learning' }),
+      body: JSON.stringify({
+        grade: 4,
+        mode: 'learning',
+        profile: { name: 'آدم', gender: 'boy' },
+        socialConnected: { facebook: true, instagram: false },
+      }),
+    });
+  });
+
+  it('attaches social headers for social_* tool calls and /api/social/verify', async () => {
+    const fetchSpy = vi.fn(async () => new Response(JSON.stringify({ ok: true }), { status: 200 }));
+    const api = createAssistantApi(fetchSpy as unknown as typeof fetch);
+    const creds = { facebookPageId: '111', facebookToken: 'EAA123' };
+
+    await api.callTool('social_like_post', { platform: 'facebook', postId: '111_2' }, creds);
+    expect(fetchSpy).toHaveBeenCalledWith('/api/tools/social_like_post', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-dory-fb-page-id': '111',
+        'x-dory-fb-token': 'EAA123',
+      },
+      body: JSON.stringify({ platform: 'facebook', postId: '111_2' }),
+    });
+
+    await api.verifySocial(creds);
+    expect(fetchSpy).toHaveBeenCalledWith('/api/social/verify', {
+      method: 'POST',
+      headers: {
+        'x-dory-fb-page-id': '111',
+        'x-dory-fb-token': 'EAA123',
+      },
     });
   });
 

@@ -6,12 +6,25 @@ import {
   CURRICULUM_SUBJECT_LABELS,
   CURRICULUM_SUBJECTS,
   UPLOAD_MIME_TYPES,
+  type ChildGender,
+  type ChildProfile,
   type ConversationMode,
   type CurriculumGrade,
   type CurriculumSubject,
   type PublicAssistantProfile,
 } from '../../shared/apiContract.ts';
 import type { ClientDeps } from '../application/ports.ts';
+import {
+  createEmptyProfile,
+  EMPTY_SOCIAL_CONFIG,
+  loadChildProfile,
+  loadSocialConfig,
+  mergeChildProfile,
+  saveChildProfile,
+  saveSocialConfig,
+  toSocialSummary,
+  type StoredSocialConfig,
+} from '../domain/deviceProfile.ts';
 import { buildModeSwitchPrompt } from '../domain/initiative.ts';
 import { isSessionActive } from '../domain/sessionStatus.ts';
 import { useAssistantProfile } from './hooks/useAssistantProfile.ts';
@@ -88,11 +101,28 @@ interface VoiceStudioProps {
 function VoiceStudio({ deps, profile }: VoiceStudioProps) {
   const [grade, setGrade] = useState<CurriculumGrade>(readStoredGrade);
   const [mode, setMode] = useState<ConversationMode>(readStoredMode);
+  const [childProfile, setChildProfile] = useState<ChildProfile>(() => loadChildProfile(readStoredGrade()));
+  const [socialConfig, setSocialConfig] = useState<StoredSocialConfig>(() => loadSocialConfig());
   const [uploading, setUploading] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [teacherOpen, setTeacherOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [socialOpen, setSocialOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const handleSaveProfileFromVoice = (patch: Readonly<Record<string, unknown>>): ChildProfile => {
+    const updated = mergeChildProfile(childProfile, patch);
+    setChildProfile(updated);
+    saveChildProfile(updated);
+    if (updated.grade) {
+      setGrade(updated.grade);
+    }
+    if (updated.name) {
+      setNotice(`💾 ${profile.name} حفظت بياناتك يا ${updated.name} على الجهاز ده!`);
+    }
+    return updated;
+  };
 
   const {
     status,
@@ -105,8 +135,18 @@ function VoiceStudio({ deps, profile }: VoiceStudioProps) {
     clearError,
     getAudioLevel,
     shareContext,
-  } = useVoiceSession(deps, profile, grade, mode);
+  } = useVoiceSession(
+    deps,
+    profile,
+    grade,
+    mode,
+    childProfile,
+    socialConfig,
+    handleSaveProfileFromVoice,
+  );
   const active = isSessionActive(status);
+  const socialSummary = toSocialSummary(socialConfig);
+  const hasSocial = socialSummary.facebook || socialSummary.instagram;
 
   useEffect(() => {
     document.title = `${profile.name} · ${profile.tagline}`;
@@ -121,6 +161,14 @@ function VoiceStudio({ deps, profile }: VoiceStudioProps) {
   useEffect(() => {
     globalThis.localStorage?.setItem(MODE_STORAGE_KEY, mode);
   }, [mode]);
+
+  useEffect(() => {
+    saveChildProfile(childProfile);
+  }, [childProfile]);
+
+  useEffect(() => {
+    saveSocialConfig(socialConfig);
+  }, [socialConfig]);
 
   const handleModeChange = (nextMode: ConversationMode) => {
     if (nextMode === mode) {
@@ -221,9 +269,28 @@ function VoiceStudio({ deps, profile }: VoiceStudioProps) {
           ))}
         </nav>
 
-        <button type="button" className="pill teacher-toggle" onClick={() => setTeacherOpen(true)}>
-          👩‍🏫 لوحة المعلم
-        </button>
+        <div className="top-actions">
+          <button
+            type="button"
+            className="pill action-pill"
+            onClick={() => setProfileOpen(true)}
+            title="بيانات الطفل المحفوظة على الجهاز ده"
+          >
+            👤 {childProfile.name || 'بياناتي'}
+          </button>
+          <button
+            type="button"
+            className={`pill action-pill ${hasSocial ? 'action-pill--linked' : ''}`}
+            onClick={() => setSocialOpen(true)}
+            title="ربط فيسبوك وإنستجرام"
+          >
+            {hasSocial ? <span className="status-dot" aria-hidden="true" /> : null}
+            🔗 السوشيال
+          </button>
+          <button type="button" className="pill teacher-toggle" onClick={() => setTeacherOpen(true)}>
+            👩‍🏫 المعلم
+          </button>
+        </div>
       </header>
 
       {shownError ? (
@@ -303,7 +370,345 @@ function VoiceStudio({ deps, profile }: VoiceStudioProps) {
           onClose={() => setTeacherOpen(false)}
         />
       ) : null}
+
+      {profileOpen ? (
+        <ProfilePanel
+          profile={childProfile}
+          assistantName={profile.name}
+          onSave={(next) => {
+            setChildProfile(next);
+            if (next.grade) {
+              setGrade(next.grade);
+            }
+            setNotice(next.name ? `💾 تم حفظ بياناتك يا ${next.name} على الجهاز ده!` : 'تم تحديث البيانات.');
+            setProfileOpen(false);
+          }}
+          onReset={() => {
+            const cleared = createEmptyProfile(childProfile.deviceId, grade);
+            setChildProfile(cleared);
+            setNotice('تم مسح البيانات المحفوظة على الجهاز ده.');
+            setProfileOpen(false);
+          }}
+          onClose={() => setProfileOpen(false)}
+        />
+      ) : null}
+
+      {socialOpen ? (
+        <SocialPanel
+          deps={deps}
+          config={socialConfig}
+          onSave={(next) => {
+            setSocialConfig(next);
+            setSocialOpen(false);
+          }}
+          onClose={() => setSocialOpen(false)}
+        />
+      ) : null}
     </main>
+  );
+}
+
+interface ProfilePanelProps {
+  readonly profile: ChildProfile;
+  readonly assistantName: string;
+  readonly onSave: (next: ChildProfile) => void;
+  readonly onReset: () => void;
+  readonly onClose: () => void;
+}
+
+/** Per-device child profile panel: Dory remembers these across every call on this device. */
+function ProfilePanel({ profile, assistantName, onSave, onReset, onClose }: ProfilePanelProps) {
+  const [name, setName] = useState(profile.name);
+  const [gender, setGender] = useState<ChildGender | ''>(profile.gender ?? '');
+  const [grade, setGrade] = useState<CurriculumGrade | ''>(profile.grade ?? '');
+  const [likes, setLikes] = useState(profile.likes);
+  const [favoriteGames, setFavoriteGames] = useState(profile.favoriteGames);
+  const [friends, setFriends] = useState(profile.friends);
+
+  const handleSubmit = (event: FormEvent) => {
+    event.preventDefault();
+    onSave({
+      deviceId: profile.deviceId,
+      name: name.trim(),
+      gender: gender === 'boy' || gender === 'girl' ? gender : null,
+      grade: grade === '' ? null : grade,
+      likes: likes.trim(),
+      favoriteGames: favoriteGames.trim(),
+      friends: friends.trim(),
+    });
+  };
+
+  return (
+    <div className="modal-backdrop" role="presentation" onClick={onClose}>
+      <form
+        className="teacher-panel"
+        dir="rtl"
+        role="dialog"
+        aria-modal="true"
+        aria-label="بياناتي المحفوظة"
+        onClick={(event) => event.stopPropagation()}
+        onSubmit={handleSubmit}
+      >
+        <div className="teacher-head">
+          <img src="/dory-logo.svg" alt="" className="teacher-logo" />
+          <div>
+            <h2>بياناتي عند {assistantName}</h2>
+            <p className="teacher-hint">
+              محفوظة على الجهاز ده بس عشان {assistantName} تفتكرك وتناديك باسمك وتهزر معاك عن أصحابك وألعابك.
+            </p>
+          </div>
+        </div>
+
+        <label>
+          الاسم
+          <input
+            type="text"
+            value={name}
+            maxLength={40}
+            placeholder="مثال: آدم أو ملك"
+            onChange={(event) => setName(event.target.value)}
+          />
+        </label>
+
+        <div className="teacher-row">
+          <label>
+            ولد ولا بنت
+            <select value={gender} onChange={(event) => setGender(event.target.value as ChildGender | '')}>
+              <option value="">مش محدد</option>
+              <option value="boy">ولد (يا حبيبي)</option>
+              <option value="girl">بنت (يا حبيبتي)</option>
+            </select>
+          </label>
+          <label>
+            الصف الدراسي
+            <select
+              value={grade}
+              onChange={(event) =>
+                setGrade(event.target.value === '' ? '' : (Number(event.target.value) as CurriculumGrade))
+              }
+            >
+              <option value="">مش محدد</option>
+              {CURRICULUM_GRADES.map((value) => (
+                <option key={value} value={value}>
+                  {CURRICULUM_GRADE_LABELS[value]}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+
+        <label>
+          بتحب إيه؟ (هوايات / حيوانات / مواد)
+          <input
+            type="text"
+            value={likes}
+            maxLength={160}
+            placeholder="مثال: الفضاء، الرسم، الكرة، القطط"
+            onChange={(event) => setLikes(event.target.value)}
+          />
+        </label>
+
+        <label>
+          بتلعب دايماً إيه؟
+          <input
+            type="text"
+            value={favoriteGames}
+            maxLength={160}
+            placeholder="مثال: ماينكرافت، كرة قدم، بازل"
+            onChange={(event) => setFavoriteGames(event.target.value)}
+          />
+        </label>
+
+        <label>
+          أسماء أصحابك (اختياري)
+          <input
+            type="text"
+            value={friends}
+            maxLength={160}
+            placeholder="مثال: يوسف ومريم"
+            onChange={(event) => setFriends(event.target.value)}
+          />
+        </label>
+
+        <div className="teacher-actions">
+          <button type="submit" className="teacher-submit">
+            احفظ على الجهاز
+          </button>
+          <button type="button" className="teacher-cancel" onClick={onReset}>
+            مسح البيانات
+          </button>
+          <button type="button" className="teacher-cancel" onClick={onClose}>
+            إغلاق
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+interface SocialPanelProps {
+  readonly deps: ClientDeps;
+  readonly config: StoredSocialConfig;
+  readonly onSave: (next: StoredSocialConfig) => void;
+  readonly onClose: () => void;
+}
+
+/** Optional Meta Graph API connection panel (Facebook Page & Instagram Professional). */
+function SocialPanel({ deps, config, onSave, onClose }: SocialPanelProps) {
+  const [facebookPageId, setFacebookPageId] = useState(config.facebookPageId);
+  const [facebookToken, setFacebookToken] = useState(config.facebookToken);
+  const [instagramUserId, setInstagramUserId] = useState(config.instagramUserId);
+  const [instagramToken, setInstagramToken] = useState(config.instagramToken);
+  const [busy, setBusy] = useState(false);
+  const [statusMsg, setStatusMsg] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
+
+  const handleVerifyAndSave = async (event: FormEvent) => {
+    event.preventDefault();
+    setBusy(true);
+    setStatusMsg(null);
+    try {
+      const result = await deps.api.verifySocial({
+        facebookPageId,
+        facebookToken,
+        instagramUserId,
+        instagramToken,
+      });
+      const next: StoredSocialConfig = {
+        facebookPageId: result.facebook ? facebookPageId.trim() : '',
+        facebookToken: result.facebook ? facebookToken.trim() : '',
+        facebookName: result.facebookName ?? '',
+        instagramUserId: result.instagram ? instagramUserId.trim() : '',
+        instagramToken: result.instagram ? instagramToken.trim() : '',
+        instagramUsername: result.instagramUsername ?? '',
+      };
+      const parts: string[] = [];
+      if (result.facebook) {
+        parts.push(`فيسبوك متصل${result.facebookName ? ` (${result.facebookName})` : ''}`);
+      }
+      if (result.instagram) {
+        parts.push(`إنستجرام متصل${result.instagramUsername ? ` (@${result.instagramUsername})` : ''}`);
+      }
+      if (parts.length === 0 && (facebookToken.trim() || instagramToken.trim())) {
+        setStatusMsg({
+          kind: 'error',
+          text: 'ما قدرناش نتحقق من البيانات. راجع الـ Page/User ID والـ Access Token وصلاحيات Meta.',
+        });
+        return;
+      }
+      setStatusMsg({
+        kind: 'ok',
+        text: parts.length > 0 ? `تم الربط بنجاح: ${parts.join(' • ')}` : 'تم الحفظ.',
+      });
+      onSave(next);
+    } catch (err) {
+      setStatusMsg({
+        kind: 'error',
+        text: err instanceof Error ? err.message : 'فشل التحقق من الربط.',
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="modal-backdrop" role="presentation" onClick={onClose}>
+      <form
+        className="teacher-panel social-panel"
+        dir="rtl"
+        role="dialog"
+        aria-modal="true"
+        aria-label="ربط السوشيال ميديا"
+        onClick={(event) => event.stopPropagation()}
+        onSubmit={(event) => void handleVerifyAndSave(event)}
+      >
+        <div className="teacher-head">
+          <img src="/dory-logo.svg" alt="" className="teacher-logo" />
+          <div>
+            <h2>ربط فيسبوك وإنستجرام</h2>
+            <p className="teacher-hint">
+              لولي الأمر: اربط صفحة فيسبوك أو حساب إنستجرام احترافي (Meta Graph API).
+              دوري بتقرأ نص البوست وتستنى موافقتك قبل أي نشر.
+            </p>
+          </div>
+        </div>
+
+        <p className="social-note">
+          ملاحظة رسمية من Meta: فيسبوك يدعم النشر واللايك. إنستجرام يدعم نشر الصور (برابط صورة) فقط بدون لايك تلقائي.
+        </p>
+
+        <div className="social-section">
+          <strong>فيسبوك (Facebook Page)</strong>
+          <div className="teacher-row">
+            <label>
+              Page ID
+              <input
+                type="text"
+                value={facebookPageId}
+                onChange={(event) => setFacebookPageId(event.target.value)}
+                placeholder="1234567890"
+              />
+            </label>
+            <label>
+              Page Access Token
+              <input
+                type="password"
+                value={facebookToken}
+                onChange={(event) => setFacebookToken(event.target.value)}
+                placeholder="EAA..."
+                autoComplete="off"
+              />
+            </label>
+          </div>
+        </div>
+
+        <div className="social-section">
+          <strong>إنستجرام (Professional / Creator)</strong>
+          <div className="teacher-row">
+            <label>
+              IG User ID
+              <input
+                type="text"
+                value={instagramUserId}
+                onChange={(event) => setInstagramUserId(event.target.value)}
+                placeholder="178414..."
+              />
+            </label>
+            <label>
+              Access Token
+              <input
+                type="password"
+                value={instagramToken}
+                onChange={(event) => setInstagramToken(event.target.value)}
+                placeholder="EAA..."
+                autoComplete="off"
+              />
+            </label>
+          </div>
+        </div>
+
+        {statusMsg ? (
+          <p className={`teacher-message teacher-message--${statusMsg.kind}`} role="status">
+            {statusMsg.text}
+          </p>
+        ) : null}
+
+        <div className="teacher-actions">
+          <button type="submit" className="teacher-submit" disabled={busy}>
+            {busy ? 'جاري التحقق…' : 'تحقق واحفظ'}
+          </button>
+          <button
+            type="button"
+            className="teacher-cancel"
+            onClick={() => onSave(EMPTY_SOCIAL_CONFIG)}
+          >
+            فصل الحسابات
+          </button>
+          <button type="button" className="teacher-cancel" onClick={onClose}>
+            إغلاق
+          </button>
+        </div>
+      </form>
+    </div>
   );
 }
 

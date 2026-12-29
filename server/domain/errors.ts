@@ -106,3 +106,21 @@ export class UnauthorizedError extends Error {
     this.name = 'UnauthorizedError';
   }
 }
+
+/** Raised when Facebook or Instagram is not connected yet on this device or server. */
+export class SocialNotConnectedError extends Error {
+  constructor(
+    message = 'Social account is not connected yet. Ask a parent to connect Facebook or Instagram from the Social button.',
+  ) {
+    super(message);
+    this.name = 'SocialNotConnectedError';
+  }
+}
+
+/** Raised when Meta Graph API (Facebook / Instagram) fails. */
+export class SocialUpstreamError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'SocialUpstreamError';
+  }
+}

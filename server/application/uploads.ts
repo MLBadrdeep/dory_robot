@@ -15,7 +15,13 @@ import {
   UnauthorizedError,
   UnsupportedFileTypeError,
 } from '../domain/errors.ts';
-import { UPLOAD_MIME_TYPES } from '../../shared/apiContract.ts';
+import {
+  CHILD_GENDERS,
+  UPLOAD_MIME_TYPES,
+  type ChildGender,
+  type ChildProfile,
+  type SocialConnectionSummary,
+} from '../../shared/apiContract.ts';
 import type { CurriculumLibrary, FileAnalyzer, UploadedFile } from './ports.ts';
 
 const MAX_FILE_NAME_CHARS = 120;
@@ -58,6 +64,57 @@ export function parseOptionalMode(raw: unknown): ConversationMode | null {
     throw new InvalidRequestError('mode must be "friend" or "learning".');
   }
   return raw;
+}
+
+const cleanShortText = (raw: unknown, maxLen: number): string => {
+  if (typeof raw !== 'string') {
+    return '';
+  }
+  return raw.replace(/\s+/g, ' ').trim().slice(0, maxLen);
+};
+
+/** Parses and sanitizes an optional per-device child profile sent to POST /api/token. */
+export function parseOptionalProfile(raw: unknown): Partial<ChildProfile> | undefined {
+  if (raw === undefined || raw === null) {
+    return undefined;
+  }
+  if (typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new InvalidRequestError('profile must be an object.');
+  }
+  const obj = raw as Record<string, unknown>;
+  const gender =
+    typeof obj.gender === 'string' && (CHILD_GENDERS as readonly string[]).includes(obj.gender)
+      ? (obj.gender as ChildGender)
+      : null;
+  const grade = parseOptionalGrade(obj.grade);
+  return {
+    deviceId: cleanShortText(obj.deviceId, 80),
+    name: cleanShortText(obj.name, 40),
+    gender,
+    grade,
+    likes: cleanShortText(obj.likes, 160),
+    favoriteGames: cleanShortText(obj.favoriteGames, 160),
+    friends: cleanShortText(obj.friends, 160),
+  };
+}
+
+/** Parses an optional token-free social status summary sent to POST /api/token. */
+export function parseOptionalSocialSummary(raw: unknown): SocialConnectionSummary | undefined {
+  if (raw === undefined || raw === null) {
+    return undefined;
+  }
+  if (typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new InvalidRequestError('socialConnected must be an object.');
+  }
+  const obj = raw as Record<string, unknown>;
+  const facebookName = cleanShortText(obj.facebookName, 80);
+  const instagramUsername = cleanShortText(obj.instagramUsername, 80);
+  return {
+    facebook: Boolean(obj.facebook),
+    instagram: Boolean(obj.instagram),
+    ...(facebookName ? { facebookName } : {}),
+    ...(instagramUsername ? { instagramUsername } : {}),
+  };
 }
 
 function passcodeMatches(expected: string, provided: string): boolean {

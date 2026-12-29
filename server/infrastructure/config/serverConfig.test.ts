@@ -97,6 +97,12 @@ describe('loadServerConfig', () => {
       maxBytes: 4000000,
       adminPasscode: 'test-passcode-123456',
     });
+    expect(config.social).toEqual({
+      facebookPageId: null,
+      facebookAccessToken: null,
+      instagramUserId: null,
+      instagramAccessToken: null,
+    });
   });
 
   it('accepts a File Search store name and rejects malformed ones', () => {

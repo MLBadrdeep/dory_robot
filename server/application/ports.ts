@@ -9,6 +9,13 @@ import type {
   RawEmail,
   RawYouTubeAnalytics,
 } from '../domain/googleTools.ts';
+import type {
+  SocialCredentials,
+  SocialLikeResult,
+  SocialPostSummary,
+  SocialPublishResult,
+} from '../domain/social.ts';
+import type { SocialPlatform, SocialVerifyResult } from '../../shared/apiContract.ts';
 import type { LiveTokenRequest } from '../domain/liveSession.ts';
 
 /** Driven port: something that can mint a short-lived live session token. */
@@ -68,4 +75,26 @@ export interface CurriculumLibrary {
     readonly grade: CurriculumGrade;
     readonly subject: CurriculumSubject;
   }): Promise<void>;
+}
+
+/** Driven port: talks to Meta Graph API (Facebook Page & Instagram Professional). */
+export interface SocialGateway {
+  verify(creds?: SocialCredentials): Promise<SocialVerifyResult>;
+  listPosts(
+    params: { readonly platform: SocialPlatform; readonly limit: number },
+    creds?: SocialCredentials,
+  ): Promise<readonly SocialPostSummary[]>;
+  createPost(
+    params: {
+      readonly platform: SocialPlatform;
+      readonly message: string;
+      readonly imageUrl?: string;
+      readonly confirmed: boolean;
+    },
+    creds?: SocialCredentials,
+  ): Promise<SocialPublishResult>;
+  likePost(
+    params: { readonly platform: SocialPlatform; readonly postId: string },
+    creds?: SocialCredentials,
+  ): Promise<SocialLikeResult>;
 }

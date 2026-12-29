@@ -5,7 +5,13 @@ import {
   UnknownToolError,
 } from '../domain/errors.ts';
 import type { ToolLimits } from '../domain/googleTools.ts';
-import type { CalendarReader, CurriculumSearcher, GmailReader, YouTubeAnalyticsReader } from './ports.ts';
+import type {
+  CalendarReader,
+  CurriculumSearcher,
+  GmailReader,
+  SocialGateway,
+  YouTubeAnalyticsReader,
+} from './ports.ts';
 import { createRunTool } from './runTool.ts';
 
 const LIMITS: ToolLimits = {
@@ -56,16 +62,24 @@ function makeHarness() {
     })),
   };
 
+  const social: SocialGateway = {
+    verify: vi.fn(async () => ({ facebook: true, instagram: false })),
+    listPosts: vi.fn(async () => [{ id: '1', platform: 'facebook' as const, text: 'hi', createdAt: '' }]),
+    createPost: vi.fn(async ({ platform, message }) => ({ id: '2', platform, message })),
+    likePost: vi.fn(async ({ platform, postId }) => ({ ok: true, platform, postId })),
+  };
+
   const runTool = createRunTool({
     gmail,
     calendar,
     youtube,
     curriculum,
+    social,
     clock: () => new Date('2026-12-05T10:00:00.000Z'),
     limits: LIMITS,
   });
 
-  return { runTool, gmail, calendar, youtube, curriculum };
+  return { runTool, gmail, calendar, youtube, curriculum, social };
 }
 
 describe('runTool use case', () => {
@@ -209,5 +223,24 @@ describe('runTool use case', () => {
     vi.mocked(gmail.listUnread).mockRejectedValueOnce(new GoogleAuthMissingError());
 
     await expect(runTool('get_unread_emails', {})).rejects.toBeInstanceOf(GoogleAuthMissingError);
+  });
+
+  it('forwards Meta social tools and credentials to SocialGateway', async () => {
+    const { runTool, social } = makeHarness();
+    const creds = { facebookPageId: '111', facebookAccessToken: 'EAA123' };
+
+    await expect(runTool('social_list_posts', { platform: 'facebook', limit: 3 }, creds)).resolves.toEqual({
+      platform: 'facebook',
+      posts: [{ id: '1', platform: 'facebook', text: 'hi', createdAt: '' }],
+    });
+    expect(social.listPosts).toHaveBeenCalledWith({ platform: 'facebook', limit: 3 }, creds);
+
+    await expect(
+      runTool('social_create_post', { platform: 'facebook', message: 'أهلاً', confirmed: true }, creds),
+    ).resolves.toEqual({ id: '2', platform: 'facebook', message: 'أهلاً' });
+
+    await expect(
+      runTool('social_like_post', { platform: 'facebook', postId: '1' }, creds),
+    ).resolves.toEqual({ ok: true, platform: 'facebook', postId: '1' });
   });
 });

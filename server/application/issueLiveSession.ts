@@ -1,3 +1,5 @@
+import type { ChildProfile, SocialConnectionSummary } from '../../shared/apiContract.ts';
+import { buildProfileInstruction } from '../../shared/doryScenario.ts';
 import type { AssistantProfile } from '../domain/assistant.ts';
 import {
   gradeInstruction,
@@ -15,13 +17,15 @@ export interface IssueLiveSessionDeps {
   readonly policy: LiveSessionPolicy;
 }
 
-/** Builds the token request that locks a session to the assistant's persona, voice, grade and mode. */
+/** Builds the token request that locks a session to the assistant's persona, voice, grade, mode and device profile. */
 export function buildLiveTokenRequest(
   assistant: AssistantProfile,
   policy: LiveSessionPolicy,
   now: Date,
   grade: CurriculumGrade | null = null,
   mode: ConversationMode | null = null,
+  profile?: Partial<ChildProfile>,
+  socialConnected?: SocialConnectionSummary,
 ): LiveTokenRequest {
   const at = (seconds: number): Date => new Date(now.getTime() + seconds * 1000);
   const parts = [assistant.persona];
@@ -30,6 +34,9 @@ export function buildLiveTokenRequest(
   }
   if (mode) {
     parts.push(modeInstruction(mode));
+  }
+  if (profile !== undefined || socialConnected !== undefined) {
+    parts.push(buildProfileInstruction(profile ?? null, socialConnected ?? null));
   }
   return {
     model: policy.model,
@@ -46,9 +53,22 @@ export function buildLiveTokenRequest(
 /** Use case: issue a live session grant for the browser. */
 export function createIssueLiveSession(
   deps: IssueLiveSessionDeps,
-): (grade?: CurriculumGrade | null, mode?: ConversationMode | null) => Promise<LiveSessionGrant> {
-  return async (grade = null, mode = null) => {
-    const request = buildLiveTokenRequest(deps.assistant, deps.policy, deps.clock(), grade, mode);
+): (
+  grade?: CurriculumGrade | null,
+  mode?: ConversationMode | null,
+  profile?: Partial<ChildProfile>,
+  socialConnected?: SocialConnectionSummary,
+) => Promise<LiveSessionGrant> {
+  return async (grade = null, mode = null, profile, socialConnected) => {
+    const request = buildLiveTokenRequest(
+      deps.assistant,
+      deps.policy,
+      deps.clock(),
+      grade,
+      mode,
+      profile,
+      socialConnected,
+    );
     const token = await deps.issuer.issue(request);
     return {
       token,
