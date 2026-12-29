@@ -25,6 +25,7 @@ export interface SilenceNudgeState {
   readonly activeToolCount: number;
   readonly silenceMs: number;
   readonly nudgesSent: number;
+  readonly mediaPlaying?: boolean;
 }
 
 /** True only when Dory is actively listening to an unmuted, idle child and hasn't nudged too much. */
@@ -32,6 +33,7 @@ export function shouldSendSilenceNudge(state: SilenceNudgeState): boolean {
   return (
     state.status === 'listening' &&
     !state.muted &&
+    !state.mediaPlaying &&
     state.activeToolCount === 0 &&
     state.nudgesSent < MAX_SILENCE_NUDGES &&
     state.silenceMs >= SILENCE_NUDGE_MS

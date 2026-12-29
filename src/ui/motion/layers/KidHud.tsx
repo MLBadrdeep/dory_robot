@@ -27,6 +27,8 @@ const TOOL_KID_LABELS: Readonly<Record<string, string>> = {
   social_list_posts: '📱 بتبص على البوستات…',
   social_create_post: '✍️ بتنشر البوست…',
   social_like_post: '❤️ بتعمل لايك…',
+  play_media: '🎵 بتشغّل من الإنترنت…',
+  stop_media: '⏹️ بتوقف التشغيل…',
   get_unread_emails: '📧 بتبص على الإيميلات…',
   get_calendar_events: '📅 بتبص على الجدول…',
   get_youtube_analytics: '📺 بتبص على يوتيوب…',

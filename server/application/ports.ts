@@ -15,7 +15,12 @@ import type {
   SocialPostSummary,
   SocialPublishResult,
 } from '../domain/social.ts';
-import type { SocialPlatform, SocialVerifyResult } from '../../shared/apiContract.ts';
+import type {
+  MediaKind,
+  PlayableMedia,
+  SocialPlatform,
+  SocialVerifyResult,
+} from '../../shared/apiContract.ts';
 import type { LiveTokenRequest } from '../domain/liveSession.ts';
 
 /** Driven port: something that can mint a short-lived live session token. */
@@ -97,4 +102,13 @@ export interface SocialGateway {
     params: { readonly platform: SocialPlatform; readonly postId: string },
     creds?: SocialCredentials,
   ): Promise<SocialLikeResult>;
+}
+
+/** Driven port: finds playable Quran MP3s or kid-safe songs/videos from the internet. */
+export interface MediaFinder {
+  findMedia(params: {
+    readonly kind: MediaKind;
+    readonly query: string;
+    readonly reciter?: string;
+  }): Promise<PlayableMedia>;
 }

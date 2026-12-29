@@ -9,6 +9,7 @@ import type {
   CalendarReader,
   CurriculumSearcher,
   GmailReader,
+  MediaFinder,
   SocialGateway,
   YouTubeAnalyticsReader,
 } from './ports.ts';
@@ -69,17 +70,28 @@ function makeHarness() {
     likePost: vi.fn(async ({ platform, postId }) => ({ ok: true, platform, postId })),
   };
 
+  const media: MediaFinder = {
+    findMedia: vi.fn(async ({ kind, query }) => ({
+      kind,
+      source: 'audio' as const,
+      title: query,
+      subtitle: 'القارئ مشاري راشد العفاسي',
+      url: 'https://server8.mp3quran.net/afs/112.mp3',
+    })),
+  };
+
   const runTool = createRunTool({
     gmail,
     calendar,
     youtube,
     curriculum,
     social,
+    media,
     clock: () => new Date('2026-12-05T10:00:00.000Z'),
     limits: LIMITS,
   });
 
-  return { runTool, gmail, calendar, youtube, curriculum, social };
+  return { runTool, gmail, calendar, youtube, curriculum, social, media };
 }
 
 describe('runTool use case', () => {
@@ -242,5 +254,22 @@ describe('runTool use case', () => {
     await expect(
       runTool('social_like_post', { platform: 'facebook', postId: '1' }, creds),
     ).resolves.toEqual({ ok: true, platform: 'facebook', postId: '1' });
+  });
+
+  it('forwards play_media requests to MediaFinder', async () => {
+    const { runTool, media } = makeHarness();
+
+    const result = await runTool('play_media', {
+      kind: 'quran',
+      query: 'سورة الإخلاص',
+      reciter: 'العفاسي',
+    });
+
+    expect(media.findMedia).toHaveBeenCalledWith({
+      kind: 'quran',
+      query: 'سورة الإخلاص',
+      reciter: 'العفاسي',
+    });
+    expect(result).toMatchObject({ kind: 'quran', source: 'audio' });
   });
 });

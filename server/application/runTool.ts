@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { SOCIAL_PLATFORMS } from '../../shared/apiContract.ts';
+import { MEDIA_KINDS, SOCIAL_PLATFORMS } from '../../shared/apiContract.ts';
 import { CURRICULUM_GRADES, CURRICULUM_SUBJECTS } from '../domain/curriculum.ts';
 import { InvalidToolArgsError, UnknownToolError } from '../domain/errors.ts';
 import type { SocialCredentials } from '../domain/social.ts';
@@ -17,6 +17,7 @@ import type {
   Clock,
   CurriculumSearcher,
   GmailReader,
+  MediaFinder,
   SocialGateway,
   YouTubeAnalyticsReader,
 } from './ports.ts';
@@ -27,6 +28,7 @@ export interface RunToolDeps {
   readonly youtube: YouTubeAnalyticsReader;
   readonly curriculum: CurriculumSearcher;
   readonly social?: SocialGateway;
+  readonly media?: MediaFinder;
   readonly clock: Clock;
   readonly limits: ToolLimits;
 }
@@ -72,6 +74,12 @@ const socialCreatePostArgsSchema = z.object({
 const socialLikePostArgsSchema = z.object({
   platform: z.enum(SOCIAL_PLATFORMS),
   postId: z.string().trim().min(1).max(120),
+});
+
+const playMediaArgsSchema = z.object({
+  kind: z.enum(MEDIA_KINDS),
+  query: z.string().trim().min(1).max(160),
+  reciter: z.string().trim().max(80).optional(),
 });
 
 function parseArgs<T>(schema: z.ZodType<T>, rawArgs: unknown): T {
@@ -182,6 +190,18 @@ export function createRunTool(
         }
         const args = parseArgs(socialLikePostArgsSchema, rawArgs);
         return deps.social.likePost({ platform: args.platform, postId: args.postId }, socialCreds);
+      }
+
+      case 'play_media': {
+        if (!deps.media) {
+          throw new UnknownToolError(name);
+        }
+        const args = parseArgs(playMediaArgsSchema, rawArgs);
+        return deps.media.findMedia(
+          args.reciter
+            ? { kind: args.kind, query: args.query, reciter: args.reciter }
+            : { kind: args.kind, query: args.query },
+        );
       }
     }
   };

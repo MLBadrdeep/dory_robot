@@ -439,6 +439,114 @@ body { overflow: hidden; background: linear-gradient(180deg, var(--sky-top), var
   border: 2px solid rgba(29, 53, 87, 0.14);
 }
 
+/* ---------- Floating Quran & Songs Media Player ---------- */
+.media-card {
+  position: fixed;
+  left: 18px;
+  bottom: 24px;
+  z-index: 5;
+  width: min(350px, calc(100vw - 36px));
+  border-radius: 24px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: rgba(255, 255, 255, 0.96);
+  border: 2px solid rgba(46, 196, 182, 0.45);
+}
+.media-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.media-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.media-icon { font-size: 22px; flex-shrink: 0; }
+.media-titles {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.25;
+}
+.media-title {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.media-subtitle {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-soft);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.media-stop {
+  font-family: var(--font-ui);
+  font-size: 12px;
+  font-weight: 700;
+  color: #ffffff;
+  background: var(--coral);
+  border: 2px solid var(--coral-dark);
+  border-radius: 999px;
+  padding: 5px 11px;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.media-audio { width: 100%; height: 38px; }
+.media-youtube-wrap { display: flex; flex-direction: column; gap: 8px; }
+.media-iframe {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border: 0;
+  border-radius: 14px;
+  background: #0f172a;
+}
+.media-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.media-alts {
+  display: flex;
+  gap: 5px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+}
+.media-alt-chip {
+  font-family: var(--font-ui);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ink);
+  background: #f0f9ff;
+  border: 1.5px solid rgba(29, 53, 87, 0.14);
+  border-radius: 999px;
+  padding: 3px 9px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.media-alt-chip--on {
+  background: #fff3b0;
+  border-color: var(--sun-yellow-dark);
+}
+.media-ext-link {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--dory-blue-dark);
+  text-decoration: none;
+  align-self: flex-start;
+}
+.media-ext-link:hover { text-decoration: underline; }
+
 /* ---------- Responsive (mobile / narrow screens) ---------- */
 @media (max-width: 720px) {
   .top-bar {
@@ -471,6 +579,13 @@ body { overflow: hidden; background: linear-gradient(180deg, var(--sky-top), var
   .mode-switch { bottom: 88px; }
   .mode-chip { font-size: 12px; padding: 5px 12px; }
   .toast { bottom: 148px; }
+  .media-card {
+    left: 50%;
+    transform: translateX(-50%);
+    bottom: 140px;
+    width: min(360px, 94vw);
+    padding: 10px 12px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

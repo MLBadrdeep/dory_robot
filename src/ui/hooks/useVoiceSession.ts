@@ -3,6 +3,7 @@ import type {
   ChildProfile,
   ConversationMode,
   CurriculumGrade,
+  PlayableMedia,
   PublicAssistantProfile,
 } from '../../../shared/apiContract.ts';
 import type {
@@ -60,6 +61,9 @@ export function useVoiceSession(
   childProfile: ChildProfile | null = null,
   socialConfig: StoredSocialConfig = EMPTY_SOCIAL_CONFIG,
   onSaveChildProfile?: (patch: Readonly<Record<string, unknown>>) => ChildProfile,
+  mediaPlaying = false,
+  onPlayMedia?: (media: PlayableMedia) => void,
+  onStopMedia?: () => void,
 ): VoiceSessionState {
   const [status, setStatus] = useState<SessionStatus>('idle');
   const [muted, setMuted] = useState(false);
@@ -72,6 +76,9 @@ export function useVoiceSession(
   const childProfileRef = useRef<ChildProfile | null>(childProfile);
   const socialConfigRef = useRef<StoredSocialConfig>(socialConfig);
   const onSaveProfileRef = useRef(onSaveChildProfile);
+  const mediaPlayingRef = useRef(mediaPlaying);
+  const onPlayMediaRef = useRef(onPlayMedia);
+  const onStopMediaRef = useRef(onStopMedia);
   const connectionRef = useRef<LiveConnection | null>(null);
   const inputRef = useRef<AudioInput | null>(null);
   const outputRef = useRef<AudioOutput | null>(null);
@@ -99,6 +106,18 @@ export function useVoiceSession(
   useEffect(() => {
     onSaveProfileRef.current = onSaveChildProfile;
   }, [onSaveChildProfile]);
+
+  useEffect(() => {
+    mediaPlayingRef.current = mediaPlaying;
+  }, [mediaPlaying]);
+
+  useEffect(() => {
+    onPlayMediaRef.current = onPlayMedia;
+  }, [onPlayMedia]);
+
+  useEffect(() => {
+    onStopMediaRef.current = onStopMedia;
+  }, [onStopMedia]);
 
   const updateStatus = useCallback((next: SessionStatus) => {
     statusRef.current = next;
@@ -187,7 +206,26 @@ export function useVoiceSession(
                   response: { saved: true, ...(updated ? { profile: updated } : {}) },
                 };
               }
+              if (call.name === 'stop_media') {
+                onStopMediaRef.current?.();
+                mediaPlayingRef.current = false;
+                return {
+                  id: call.id,
+                  name: call.name,
+                  response: { stopped: true },
+                };
+              }
               const result = await deps.api.callTool(call.name, call.args, socialConfigRef.current);
+              if (
+                call.name === 'play_media' &&
+                result !== null &&
+                typeof result === 'object' &&
+                'url' in result &&
+                'source' in result
+              ) {
+                mediaPlayingRef.current = true;
+                onPlayMediaRef.current?.(result as PlayableMedia);
+              }
               return {
                 id: call.id,
                 name: call.name,
@@ -367,6 +405,7 @@ export function useVoiceSession(
         const nudge = shouldSendSilenceNudge({
           status: statusRef.current,
           muted: mutedRef.current,
+          mediaPlaying: mediaPlayingRef.current,
           activeToolCount: activeToolCallsRef.current.size,
           silenceMs: Date.now() - lastActivityAtRef.current,
           nudgesSent: silenceNudgesRef.current,

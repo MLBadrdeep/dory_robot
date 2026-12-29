@@ -48,6 +48,7 @@ describe('initiative domain', () => {
     expect(shouldSendSilenceNudge({ ...ready, status: 'speaking' })).toBe(false);
     expect(shouldSendSilenceNudge({ ...ready, status: 'idle' })).toBe(false);
     expect(shouldSendSilenceNudge({ ...ready, activeToolCount: 1 })).toBe(false);
+    expect(shouldSendSilenceNudge({ ...ready, mediaPlaying: true })).toBe(false);
     expect(shouldSendSilenceNudge({ ...ready, nudgesSent: MAX_SILENCE_NUDGES })).toBe(false);
   });
 });

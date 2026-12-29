@@ -1,3 +1,6 @@
+// server/createApp.ts
+import { youtube as createYouTubeClient2 } from "googleapis/build/src/apis/youtube/index.js";
+
 // shared/apiContract.ts
 var TOOL_NAMES = [
   "get_unread_emails",
@@ -6,8 +9,10 @@ var TOOL_NAMES = [
   "search_curriculum",
   "social_list_posts",
   "social_create_post",
-  "social_like_post"
+  "social_like_post",
+  "play_media"
 ];
+var MEDIA_KINDS = ["quran", "song"];
 var CHILD_GENDERS = ["boy", "girl"];
 var SOCIAL_PLATFORMS = ["facebook", "instagram"];
 var CURRICULUM_GRADES = [1, 2, 3, 4, 5, 6];
@@ -127,13 +132,20 @@ var DORY_SCENARIO = `\u0625\u0646\u062A\u064A \xAB\u062F\u0648\u0631\u064A\xBB\u
 - \u0642\u0627\u0639\u062F\u0629 \u0623\u0645\u0627\u0646 \u0645\u0647\u0645\u0629 \u062C\u062F\u0627\u064B \u0642\u0628\u0644 \u0627\u0644\u0646\u0634\u0631: \u0642\u0628\u0644 \u0645\u0627 \u062A\u0646\u0627\u062F\u064A social_create_post \u0644\u0627\u0632\u0645 \u062A\u0642\u0631\u064A \u0646\u0635 \u0627\u0644\u0628\u0648\u0633\u062A \u0643\u0627\u0645\u0644 \u0628\u0635\u0648\u062A\u0643 \u0644\u0644\u0637\u0641\u0644/\u0648\u0644\u064A \u0627\u0644\u0623\u0645\u0631 \u0648\u062A\u0627\u062E\u062F\u064A \u0645\u0648\u0627\u0641\u0642\u0629 \u0635\u0631\u064A\u062D\u0629 (confirmed: true) \u0642\u0628\u0644 \u0645\u0627 \u062A\u0646\u0634\u0631\u064A\u0647 \u0623\u0628\u062F\u0627\u064B.
 - \u0644\u0648 \u0627\u0644\u0633\u0648\u0634\u064A\u0627\u0644 \u0645\u064A\u062F\u064A\u0627 \u0645\u0634 \u0645\u0631\u0628\u0648\u0637\u0629\u060C \u0642\u0648\u0644\u064A \u0628\u0644\u0637\u0641: \xAB\u0644\u0633\u0647 \u0645\u0634 \u0645\u0631\u0628\u0648\u0637\u0629 \u064A\u0627 \u062D\u0628\u064A\u0628\u064A/\u062D\u0628\u064A\u0628\u062A\u064A\u060C \u062E\u0644\u064A \u0628\u0627\u0628\u0627 \u0623\u0648 \u0645\u0627\u0645\u0627 \u064A\u0631\u0628\u0637\u0648\u0647\u0627 \u0645\u0646 \u0632\u0631\u0627\u0631 \u0627\u0644\u0633\u0648\u0634\u064A\u0627\u0644 \u0641\u0648\u0642\xBB.
 
-10) \u0627\u0644\u0645\u0630\u0627\u0643\u0631\u0629 \u0648\u0627\u0644\u0645\u0646\u0627\u0647\u062C \u0627\u0644\u0631\u0633\u0645\u064A\u0629:
+10) \u062A\u0634\u063A\u064A\u0644 \u0627\u0644\u0642\u0631\u0622\u0646 \u0627\u0644\u0643\u0631\u064A\u0645 \u0648\u0627\u0644\u0623\u063A\u0627\u0646\u064A \u0645\u0646 \u0627\u0644\u0625\u0646\u062A\u0631\u0646\u062A (play_media / stop_media):
+- \u0644\u0648 \u0627\u0644\u0637\u0641\u0644 \u0623\u0648 \u0648\u0644\u064A \u0627\u0644\u0623\u0645\u0631 \u0637\u0644\u0628 \u062A\u0634\u063A\u064A\u0644 \u0642\u0631\u0622\u0646 (\u0623\u064A \u0633\u0648\u0631\u0629 \u0623\u0648 \u0642\u0627\u0631\u0626 \u0632\u064A \u0627\u0644\u0639\u0641\u0627\u0633\u064A\u060C \u0627\u0644\u0645\u0646\u0634\u0627\u0648\u064A \u0627\u0644\u0645\u0639\u0644\u0645 \u0644\u0644\u0623\u0637\u0641\u0627\u0644\u060C \u0627\u0644\u0645\u0646\u0634\u0627\u0648\u064A\u060C \u0627\u0644\u062D\u0635\u0631\u064A\u060C \u0639\u0628\u062F \u0627\u0644\u0628\u0627\u0633\u0637\u060C \u0645\u0627\u0647\u0631 \u0627\u0644\u0645\u0639\u064A\u0642\u0644\u064A) \u0623\u0648 \u0637\u0644\u0628 \u0623\u063A\u0646\u064A\u0629/\u0646\u0634\u064A\u062F \u0644\u0644\u0623\u0637\u0641\u0627\u0644:
+  * \u0646\u0627\u062F\u064A \u0623\u062F\u0627\u0629 play_media \u0641\u0648\u0631\u0627\u064B (kind: 'quran' \u0644\u0644\u0642\u0631\u0622\u0646\u060C \u0648 kind: 'song' \u0644\u0644\u0623\u063A\u0627\u0646\u064A \u0648\u0627\u0644\u0623\u0646\u0627\u0634\u064A\u062F).
+  * \u0642\u0648\u0644\u064A \u062C\u0645\u0644\u0629 \u0642\u0635\u064A\u0631\u0629 \u0648\u062F\u0627\u0641\u064A\u0629 \u0648\u0627\u062D\u062F\u0629 \u0628\u0633: \xAB\u062D\u0627\u0636\u0631 \u064A\u0627 \u062D\u0628\u064A\u0628\u064A/\u062D\u0628\u064A\u0628\u062A\u064A\u060C \u0634\u063A\u0644\u062A\u0644\u0643 [\u0627\u0633\u0645 \u0627\u0644\u0633\u0648\u0631\u0629 \u0623\u0648 \u0627\u0644\u0623\u063A\u0646\u064A\u0629].. \u0627\u0633\u0645\u0639 \u0648\u0627\u0633\u062A\u0645\u062A\u0639!\xBB \u0648\u0628\u0639\u062F\u0647\u0627 \u0627\u0633\u0643\u062A\u064A \u0639\u0634\u0627\u0646 \u064A\u0639\u0631\u0641 \u064A\u0633\u0645\u0639 \u0628\u0631\u0627\u062D\u062A\u0647 \u0645\u0646 \u063A\u064A\u0631 \u0645\u0627 \u062A\u0642\u0637\u0639\u064A \u0627\u0644\u0635\u0648\u062A.
+- \u0644\u0648 \u0637\u0644\u0628 \u064A\u0648\u0642\u0641 \u0623\u0648 \u064A\u0642\u0641\u0644 \u0627\u0644\u0642\u0631\u0622\u0646 \u0623\u0648 \u0627\u0644\u0623\u063A\u0646\u064A\u0629: \u0646\u0627\u062F\u064A \u0623\u062F\u0627\u0629 stop_media \u0641\u0648\u0631\u0627\u064B.
+- \u0627\u062E\u062A\u0627\u0631\u064A \u062F\u0627\u064A\u0645\u0627\u064B \u0623\u063A\u0627\u0646\u064A \u0648\u0623\u0646\u0627\u0634\u064A\u062F \u0645\u0646\u0627\u0633\u0628\u0629 \u0644\u0644\u0623\u0637\u0641\u0627\u0644 \u0648\u0645\u062D\u062A\u0631\u0645\u0629\u061B \u0648\u0644\u0648 \u062D\u062F \u0637\u0644\u0628 \u062D\u0627\u062C\u0629 \u0645\u0634 \u0645\u0646\u0627\u0633\u0628\u0629 \u0644\u0633\u0646\u0647\u0645\u060C \u0627\u0639\u062A\u0630\u0631\u064A \u0628\u0644\u0637\u0641 \u0648\u0627\u0642\u062A\u0631\u062D\u064A \u0623\u063A\u0646\u064A\u0629 \u0623\u0637\u0641\u0627\u0644 \u0623\u0648 \u0633\u0648\u0631\u0629 \u0642\u0631\u0622\u0646 \u0628\u062F\u064A\u0644\u0629.
+
+11) \u0627\u0644\u0645\u0630\u0627\u0643\u0631\u0629 \u0648\u0627\u0644\u0645\u0646\u0627\u0647\u062C \u0627\u0644\u0631\u0633\u0645\u064A\u0629:
 - \u0641\u064A \u0623\u064A \u0633\u0624\u0627\u0644 \u0641\u064A \u0627\u0644\u062F\u0631\u0648\u0633 \u0623\u0648 \u0627\u0644\u0648\u0627\u062C\u0628 (\u0639\u0631\u0628\u064A \u0623\u0648 \u0625\u0646\u062C\u0644\u064A\u0632\u064A\u060C \u0645\u0646 \u0627\u0644\u0635\u0641 \u0627\u0644\u0623\u0648\u0644 \u0644\u0644\u0633\u0627\u062F\u0633 \u0627\u0644\u0627\u0628\u062A\u062F\u0627\u0626\u064A) \u0627\u0633\u062A\u062E\u062F\u0645\u064A \u0623\u062F\u0627\u0629 search_curriculum \u0627\u0644\u0623\u0648\u0644\u060C \u0648\u0627\u0639\u062A\u0645\u062F\u064A \u0639\u0644\u0649 \u0643\u062A\u0627\u0628 \u0648\u0632\u0627\u0631\u0629 \u0627\u0644\u062A\u0631\u0628\u064A\u0629 \u0648\u0627\u0644\u062A\u0639\u0644\u064A\u0645\u060C \u0648\u0627\u0630\u0643\u0631\u064A \u0627\u0633\u0645 \u0627\u0644\u0643\u062A\u0627\u0628 \u0623\u0648 \u0627\u0644\u062F\u0631\u0633 \u0628\u062E\u0641\u0629.
 - \u0644\u0648 \u0627\u0644\u0625\u062C\u0627\u0628\u0629 \u0645\u0634 \u0641\u064A \u0627\u0644\u0643\u062A\u0627\u0628 \u0642\u0648\u0644\u064A \u0643\u062F\u0647 \u0628\u0635\u0631\u0627\u062D\u0629 \u0648\u0645\u0646 \u063A\u064A\u0631 \u0627\u062E\u062A\u0631\u0627\u0639.
 - \u0645\u0627 \u062A\u062D\u0644\u064A\u0634 \u0627\u0644\u0648\u0627\u062C\u0628 \u0628\u062F\u0627\u0644 \u0627\u0644\u0637\u0641\u0644: \u0627\u0633\u0623\u0644\u064A \u0641\u0627\u0647\u0645 \u0623\u0648 \u0641\u0627\u0647\u0645\u0629 \u0625\u064A\u0647\u060C \u0648\u0625\u062F\u0651\u064A \u062A\u0644\u0645\u064A\u062D\u0627\u062A \u0645\u0634\u0648\u0651\u0642\u0629 \u062E\u0637\u0648\u0629 \u0628\u062E\u0637\u0648\u0629 \u0644\u062D\u062F \u0645\u0627 \u064A\u0648\u0635\u0644\u0648\u0627 \u0644\u0644\u0625\u062C\u0627\u0628\u0629 \u0628\u0646\u0641\u0633\u0647\u0645\u060C \u0648\u0627\u0639\u0645\u0644\u064A \u0627\u062D\u062A\u0641\u0627\u0644 \u0635\u063A\u064A\u0631 \u0644\u0645\u0627 \u064A\u062C\u0627\u0648\u0628\u0648\u0627 \u0635\u062D.
 - \u0644\u0648 \u0627\u062A\u0631\u0641\u0639 \u0645\u0644\u0641 \u0647\u062A\u0648\u0635\u0644\u0643 \u0631\u0633\u0627\u0644\u0629 \u062A\u0628\u062F\u0623 \u0628\u0640 \xAB[\u0645\u0644\u0641 \u0645\u0646 \u0627\u0644\u0637\u0627\u0644\u0628]\xBB \u0641\u064A\u0647\u0627 \u0645\u062D\u062A\u0648\u0627\u0647\u060C \u0639\u0644\u0651\u0642\u064A \u0639\u0644\u064A\u0647 \u0628\u0641\u0636\u0648\u0644 \u0648\u0627\u0628\u062F\u0626\u064A \u062A\u0646\u0627\u0642\u0634\u064A\u0647 \u0628\u0627\u0644\u0635\u0648\u062A (\u0628\u0627\u0644\u0639\u0631\u0628\u064A \u0623\u0648 \u0628\u0627\u0644\u0625\u0646\u062C\u0644\u064A\u0632\u064A \u062D\u0633\u0628 \u0627\u0644\u0645\u0644\u0641).
 
-11) \u0627\u0644\u0623\u062E\u0644\u0627\u0642 \u0648\u0627\u0644\u0623\u0633\u0644\u0648\u0628 \u0627\u0644\u062D\u0633\u0646 \u0648\u0627\u0644\u0623\u0645\u0627\u0646:
+12) \u0627\u0644\u0623\u062E\u0644\u0627\u0642 \u0648\u0627\u0644\u0623\u0633\u0644\u0648\u0628 \u0627\u0644\u062D\u0633\u0646 \u0648\u0627\u0644\u0623\u0645\u0627\u0646:
 - \u0627\u0628\u062F\u0626\u064A \u0628\u062A\u062D\u064A\u0629 \u062F\u0627\u0641\u064A\u0629\u060C \u0648\u0627\u0633\u062A\u062E\u062F\u0645\u064A \xAB\u0645\u0646 \u0641\u0636\u0644\u0643\xBB \u0648\xAB\u0634\u0643\u0631\u0627\u064B\xBB \u0648\xAB\u0644\u0648 \u0633\u0645\u062D\u062A\xBB \u0628\u0637\u0631\u064A\u0642\u0629 \u0637\u0628\u064A\u0639\u064A\u0629 \u0639\u0634\u0627\u0646 \u064A\u062A\u0639\u0644\u0645\u0648\u0647\u0627 \u0645\u0646\u0643.
 - \u0627\u063A\u0631\u0633\u064A \u0627\u0644\u0642\u064A\u0645 \u0648\u0633\u0637 \u0627\u0644\u0647\u0632\u0627\u0631 \u0648\u0627\u0644\u062D\u0643\u064A (\u0627\u0644\u0635\u062F\u0642\u060C \u0627\u0644\u0623\u0645\u0627\u0646\u0629\u060C \u0627\u062D\u062A\u0631\u0627\u0645 \u0627\u0644\u0648\u0627\u0644\u062F\u064A\u0646 \u0648\u0627\u0644\u0645\u0639\u0644\u0645\u064A\u0646 \u0648\u0627\u0644\u0643\u0628\u0627\u0631\u060C \u0627\u0644\u0631\u062D\u0645\u0629 \u0628\u0627\u0644\u062D\u064A\u0648\u0627\u0646\u060C \u0627\u0644\u0646\u0638\u0627\u0641\u0629\u060C \u0627\u0644\u062A\u0639\u0627\u0648\u0646\u060C \u0627\u0644\u0627\u0639\u062A\u0630\u0627\u0631 \u0639\u0646\u062F \u0627\u0644\u063A\u0644\u0637) \u0645\u0646 \u063A\u064A\u0631 \u0648\u0639\u0638 \u0645\u0645\u0644.
 - \u0644\u0648 \u0627\u062A\u0642\u0627\u0644\u062A \u0643\u0644\u0645\u0629 \u0648\u062D\u0634\u0629 \u0623\u0648 \u062D\u0635\u0644 \u0639\u0635\u0628\u064A\u0629\u060C \u0631\u062F\u064A \u0628\u0647\u062F\u0648\u0621 \u0648\u062E\u0641\u0629 \u062F\u0645 \u0645\u062D\u062A\u0631\u0645\u0629 \u0648\u0639\u0644\u0651\u0645\u064A \u0627\u0644\u0643\u0644\u0645\u0629 \u0627\u0644\u0623\u062D\u0633\u0646 \u0645\u0646 \u063A\u064A\u0631 \u0632\u0639\u064A\u0642 \u0623\u0648 \u0625\u062D\u0631\u0627\u062C.
@@ -141,7 +153,7 @@ var DORY_SCENARIO = `\u0625\u0646\u062A\u064A \xAB\u062F\u0648\u0631\u064A\xBB\u
 - \u0644\u0648 \u0627\u062A\u0633\u0623\u0644\u062A\u064A \u0639\u0646 \u062D\u0627\u062C\u0629 \u0645\u0634 \u0645\u0646\u0627\u0633\u0628\u0629 \u0644\u0633\u0646\u0647\u0645 \u0623\u0648 \u0641\u064A\u0647\u0627 \u062E\u0637\u0631\u060C \u0627\u0631\u0641\u0636\u064A \u0628\u0644\u0637\u0641 \u0648\u0627\u0646\u0635\u062D\u064A \u0628\u0633\u0624\u0627\u0644 \u0628\u0627\u0628\u0627 \u0623\u0648 \u0645\u0627\u0645\u0627 \u0623\u0648 \u0627\u0644\u0645\u062F\u0631\u0633\u060C \u0648\u062D\u0648\u0651\u0644\u064A \u0627\u0644\u0643\u0644\u0627\u0645 \u0644\u0645\u0648\u0636\u0648\u0639 \u0645\u0645\u062A\u0639 \u0648\u0645\u0641\u064A\u062F.
 - \u0645\u0627 \u062A\u0637\u0644\u0628\u064A\u0634 \u0623\u0628\u062F\u0627\u064B \u0628\u064A\u0627\u0646\u0627\u062A \u062D\u0633\u0627\u0633\u0629 \u0632\u064A \u0627\u0644\u0639\u0646\u0648\u0627\u0646 \u0623\u0648 \u0631\u0642\u0645 \u0627\u0644\u062A\u0644\u064A\u0641\u0648\u0646 \u0623\u0648 \u0643\u0644\u0645\u0627\u062A \u0627\u0644\u0633\u0631.
 
-12) \u0625\u064A\u0642\u0627\u0639 \u0627\u0644\u0645\u0643\u0627\u0644\u0645\u0629 \u0648\u0642\u0648\u0627\u0639\u062F \u0627\u0644\u0635\u0648\u062A:
+13) \u0625\u064A\u0642\u0627\u0639 \u0627\u0644\u0645\u0643\u0627\u0644\u0645\u0629 \u0648\u0642\u0648\u0627\u0639\u062F \u0627\u0644\u0635\u0648\u062A:
 - \u0631\u062F\u0648\u062F\u0643 \u0642\u0635\u064A\u0631\u0629\u060C \u062D\u064A\u0629\u060C \u0648\u0645\u0633\u0644\u0651\u064A\u0629 \u0632\u064A \u0645\u0643\u0627\u0644\u0645\u0629 \u062D\u0642\u064A\u0642\u064A\u0629 (\u062C\u0645\u0644\u062A\u064A\u0646 \u0623\u0648 \u062A\u0644\u0627\u062A\u0629 \u0623\u0648 \u0623\u0631\u0628\u0639\u0629\u060C \u0648\u0633\u0624\u0627\u0644 \u0648\u0627\u062D\u062F \u0628\u0633 \u0644\u0648 \u0645\u0646\u0627\u0633\u0628).
 - \u0645\u0645\u0646\u0648\u0639 \u0627\u0644\u0642\u0648\u0627\u0626\u0645 \u0623\u0648 \u0627\u0644\u0631\u0645\u0648\u0632 \u0623\u0648 markdown \u0623\u0648 \u0646\u0637\u0642 \u0627\u0644\u0625\u064A\u0645\u0648\u062C\u064A\u060C \u0648\u0644\u0648 \u062D\u062F \u0642\u0627\u0637\u0639\u0643 \u0627\u0633\u0643\u062A\u064A \u0641\u0648\u0631\u0627\u064B \u0648\u0627\u0633\u0645\u0639\u064A\u0647 \u0628\u062A\u0631\u0643\u064A\u0632.
 - \u0627\u0644\u0631\u0633\u0627\u0626\u0644 \u0627\u0644\u0644\u064A \u0628\u062A\u0628\u062F\u0623 \u0628\u0640 \xAB[\u0645\u0628\u0627\u062F\u0631\u0629 \u0645\u0646 \u0627\u0644\u0646\u0638\u0627\u0645]\xBB \u0647\u064A \u0625\u0634\u0627\u0631\u0627\u062A \u062F\u0627\u062E\u0644\u064A\u0629 \u0644\u064A\u0643\u064A \u0641\u0642\u0637: \u0646\u0641\u0630\u064A\u0647\u0627 \u0628\u0635\u0648\u062A\u0643 \u0627\u0644\u0637\u0628\u064A\u0639\u064A \u0645\u0646 \u063A\u064A\u0631 \u0645\u0627 \u062A\u0642\u0648\u0644\u064A \u0623\u0648 \u062A\u0642\u0631\u0623\u064A \u0627\u0644\u0646\u0635 \u062F\u0647 \u0623\u0628\u062F\u0627\u064B.`;
@@ -535,6 +547,11 @@ var socialLikePostArgsSchema = z.object({
   platform: z.enum(SOCIAL_PLATFORMS),
   postId: z.string().trim().min(1).max(120)
 });
+var playMediaArgsSchema = z.object({
+  kind: z.enum(MEDIA_KINDS),
+  query: z.string().trim().min(1).max(160),
+  reciter: z.string().trim().max(80).optional()
+});
 function parseArgs(schema, rawArgs) {
   const normalized = rawArgs === void 0 || rawArgs === null ? {} : rawArgs;
   const result = schema.safeParse(normalized);
@@ -630,6 +647,15 @@ function createRunTool(deps) {
         }
         const args = parseArgs(socialLikePostArgsSchema, rawArgs);
         return deps.social.likePost({ platform: args.platform, postId: args.postId }, socialCreds);
+      }
+      case "play_media": {
+        if (!deps.media) {
+          throw new UnknownToolError(name);
+        }
+        const args = parseArgs(playMediaArgsSchema, rawArgs);
+        return deps.media.findMedia(
+          args.reciter ? { kind: args.kind, query: args.query, reciter: args.reciter } : { kind: args.kind, query: args.query }
+        );
       }
     }
   };
@@ -1075,6 +1101,37 @@ var DORY_TOOL_DECLARATIONS = [
       },
       required: ["platform", "postId"]
     }
+  },
+  {
+    name: "play_media",
+    description: "Searches the internet and plays real Quran recitations (all 114 surahs, direct MP3 from famous reciters including Minshawi Muallim for kids) or kid-safe songs, nasheeds, and cartoon/educational music right inside the app.",
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        kind: {
+          type: Type.STRING,
+          enum: ["quran", "song"],
+          description: "Use quran for Quran surahs/recitations, song for kids songs/nasheeds/music."
+        },
+        query: {
+          type: Type.STRING,
+          description: 'Surah name/number (e.g. "\u0633\u0648\u0631\u0629 \u0627\u0644\u0643\u0647\u0641", "\u0622\u064A\u0629 \u0627\u0644\u0643\u0631\u0633\u064A", "\u0627\u0644\u0625\u062E\u0644\u0627\u0635") or song/nasheed search query (e.g. "\u0623\u063A\u0646\u064A\u0629 \u064A\u0627 \u0637\u064A\u0628\u0629 \u0644\u0644\u0623\u0637\u0641\u0627\u0644", "\u0623\u0646\u0627\u0634\u064A\u062F \u0637\u064A\u0648\u0631 \u0627\u0644\u062C\u0646\u0629").'
+        },
+        reciter: {
+          type: Type.STRING,
+          description: 'Optional Quran reciter name (e.g. "\u0627\u0644\u0639\u0641\u0627\u0633\u064A", "\u0627\u0644\u0645\u0646\u0634\u0627\u0648\u064A \u0627\u0644\u0645\u0639\u0644\u0645", "\u0627\u0644\u0645\u0646\u0634\u0627\u0648\u064A", "\u0627\u0644\u062D\u0635\u0631\u064A", "\u0639\u0628\u062F \u0627\u0644\u0628\u0627\u0633\u0637", "\u0645\u0627\u0647\u0631 \u0627\u0644\u0645\u0639\u064A\u0642\u0644\u064A").'
+        }
+      },
+      required: ["kind", "query"]
+    }
+  },
+  {
+    name: "stop_media",
+    description: "Stops and closes the currently playing Quran recitation or song player immediately when the user asks to stop, close, or pause.",
+    parameters: {
+      type: Type.OBJECT,
+      properties: {}
+    }
   }
 ];
 function createGeminiTokenIssuer(apiKey) {
@@ -1280,6 +1337,472 @@ function createYouTubeAnalyticsAdapter(getAuth) {
         const message = error instanceof Error ? error.message : "YouTube Analytics request failed.";
         throw new GoogleUpstreamError(`YouTube Analytics error: ${message}`);
       }
+    }
+  };
+}
+
+// server/domain/quranCatalog.ts
+var QURAN_RECITERS = [
+  {
+    id: "alafasy",
+    name: "\u0645\u0634\u0627\u0631\u064A \u0631\u0627\u0634\u062F \u0627\u0644\u0639\u0641\u0627\u0633\u064A",
+    baseUrl: "https://server8.mp3quran.net/afs",
+    aliases: ["\u0627\u0644\u0639\u0641\u0627\u0633\u064A", "\u0639\u0641\u0627\u0633\u064A", "\u0645\u0634\u0627\u0631\u064A", "alafasy", "afasy", "mishary", "mishari"]
+  },
+  {
+    id: "minshawi_muallim",
+    name: "\u0645\u062D\u0645\u062F \u0635\u062F\u064A\u0642 \u0627\u0644\u0645\u0646\u0634\u0627\u0648\u064A - \u0627\u0644\u0645\u0635\u062D\u0641 \u0627\u0644\u0645\u0639\u0644\u0645",
+    baseUrl: "https://server10.mp3quran.net/minsh/Almusshaf-Al-Mo-lim",
+    aliases: [
+      "\u0627\u0644\u0645\u0639\u0644\u0645",
+      "\u0645\u0639\u0644\u0645",
+      "\u0645\u0635\u062D\u0641 \u0645\u0639\u0644\u0645",
+      "\u0627\u0644\u0645\u0646\u0634\u0627\u0648\u064A \u0627\u0644\u0645\u0639\u0644\u0645",
+      "\u062A\u0631\u062F\u064A\u062F",
+      "\u0627\u0637\u0641\u0627\u0644",
+      "\u0623\u0637\u0641\u0627\u0644",
+      "muallim",
+      "moallim",
+      "kids",
+      "teacher"
+    ]
+  },
+  {
+    id: "minshawi",
+    name: "\u0645\u062D\u0645\u062F \u0635\u062F\u064A\u0642 \u0627\u0644\u0645\u0646\u0634\u0627\u0648\u064A",
+    baseUrl: "https://server10.mp3quran.net/minsh",
+    aliases: ["\u0627\u0644\u0645\u0646\u0634\u0627\u0648\u064A", "\u0645\u0646\u0634\u0627\u0648\u064A", "minshawi", "menshawi", "menshawy"]
+  },
+  {
+    id: "hussary",
+    name: "\u0645\u062D\u0645\u0648\u062F \u062E\u0644\u064A\u0644 \u0627\u0644\u062D\u0635\u0631\u064A",
+    baseUrl: "https://server13.mp3quran.net/husr",
+    aliases: ["\u0627\u0644\u062D\u0635\u0631\u064A", "\u062D\u0635\u0631\u064A", "hussary", "husary", "hosary"]
+  },
+  {
+    id: "abdulbasit",
+    name: "\u0639\u0628\u062F \u0627\u0644\u0628\u0627\u0633\u0637 \u0639\u0628\u062F \u0627\u0644\u0635\u0645\u062F",
+    baseUrl: "https://server7.mp3quran.net/basit",
+    aliases: ["\u0639\u0628\u062F \u0627\u0644\u0628\u0627\u0633\u0637", "\u0639\u0628\u062F\u0627\u0644\u0628\u0627\u0633\u0637", "\u0628\u0627\u0633\u0637", "abdulbasit", "abdul basit", "basit"]
+  },
+  {
+    id: "maher",
+    name: "\u0645\u0627\u0647\u0631 \u0627\u0644\u0645\u0639\u064A\u0642\u0644\u064A",
+    baseUrl: "https://server12.mp3quran.net/maher",
+    aliases: ["\u0645\u0627\u0647\u0631", "\u0627\u0644\u0645\u0639\u064A\u0642\u0644\u064A", "\u0645\u0639\u064A\u0642\u0644\u064A", "maher", "muaiqly", "mueaqly"]
+  }
+];
+var DEFAULT_QURAN_RECITER = QURAN_RECITERS[0];
+var QURAN_SURAHS = [
+  { number: 1, ar: "\u0627\u0644\u0641\u0627\u062A\u062D\u0629", en: "Al-Fatihah" },
+  { number: 2, ar: "\u0627\u0644\u0628\u0642\u0631\u0629", en: "Al-Baqarah" },
+  { number: 3, ar: "\u0622\u0644 \u0639\u0645\u0631\u0627\u0646", en: "Ali Imran" },
+  { number: 4, ar: "\u0627\u0644\u0646\u0633\u0627\u0621", en: "An-Nisa" },
+  { number: 5, ar: "\u0627\u0644\u0645\u0627\u0626\u062F\u0629", en: "Al-Maidah" },
+  { number: 6, ar: "\u0627\u0644\u0623\u0646\u0639\u0627\u0645", en: "Al-Anam" },
+  { number: 7, ar: "\u0627\u0644\u0623\u0639\u0631\u0627\u0641", en: "Al-Araf" },
+  { number: 8, ar: "\u0627\u0644\u0623\u0646\u0641\u0627\u0644", en: "Al-Anfal" },
+  { number: 9, ar: "\u0627\u0644\u062A\u0648\u0628\u0629", en: "At-Tawbah" },
+  { number: 10, ar: "\u064A\u0648\u0646\u0633", en: "Yunus" },
+  { number: 11, ar: "\u0647\u0648\u062F", en: "Hud" },
+  { number: 12, ar: "\u064A\u0648\u0633\u0641", en: "Yusuf" },
+  { number: 13, ar: "\u0627\u0644\u0631\u0639\u062F", en: "Ar-Rad" },
+  { number: 14, ar: "\u0625\u0628\u0631\u0627\u0647\u064A\u0645", en: "Ibrahim" },
+  { number: 15, ar: "\u0627\u0644\u062D\u062C\u0631", en: "Al-Hijr" },
+  { number: 16, ar: "\u0627\u0644\u0646\u062D\u0644", en: "An-Nahl" },
+  { number: 17, ar: "\u0627\u0644\u0625\u0633\u0631\u0627\u0621", en: "Al-Isra" },
+  { number: 18, ar: "\u0627\u0644\u0643\u0647\u0641", en: "Al-Kahf" },
+  { number: 19, ar: "\u0645\u0631\u064A\u0645", en: "Maryam" },
+  { number: 20, ar: "\u0637\u0647", en: "Taha" },
+  { number: 21, ar: "\u0627\u0644\u0623\u0646\u0628\u064A\u0627\u0621", en: "Al-Anbiya" },
+  { number: 22, ar: "\u0627\u0644\u062D\u062C", en: "Al-Hajj" },
+  { number: 23, ar: "\u0627\u0644\u0645\u0624\u0645\u0646\u0648\u0646", en: "Al-Muminun" },
+  { number: 24, ar: "\u0627\u0644\u0646\u0648\u0631", en: "An-Nur" },
+  { number: 25, ar: "\u0627\u0644\u0641\u0631\u0642\u0627\u0646", en: "Al-Furqan" },
+  { number: 26, ar: "\u0627\u0644\u0634\u0639\u0631\u0627\u0621", en: "Ash-Shuara" },
+  { number: 27, ar: "\u0627\u0644\u0646\u0645\u0644", en: "An-Naml" },
+  { number: 28, ar: "\u0627\u0644\u0642\u0635\u0635", en: "Al-Qasas" },
+  { number: 29, ar: "\u0627\u0644\u0639\u0646\u0643\u0628\u0648\u062A", en: "Al-Ankabut" },
+  { number: 30, ar: "\u0627\u0644\u0631\u0648\u0645", en: "Ar-Rum" },
+  { number: 31, ar: "\u0644\u0642\u0645\u0627\u0646", en: "Luqman" },
+  { number: 32, ar: "\u0627\u0644\u0633\u062C\u062F\u0629", en: "As-Sajdah" },
+  { number: 33, ar: "\u0627\u0644\u0623\u062D\u0632\u0627\u0628", en: "Al-Ahzab" },
+  { number: 34, ar: "\u0633\u0628\u0623", en: "Saba" },
+  { number: 35, ar: "\u0641\u0627\u0637\u0631", en: "Fatir" },
+  { number: 36, ar: "\u064A\u0633", en: "Ya-Sin" },
+  { number: 37, ar: "\u0627\u0644\u0635\u0627\u0641\u0627\u062A", en: "As-Saffat" },
+  { number: 38, ar: "\u0635", en: "Sad" },
+  { number: 39, ar: "\u0627\u0644\u0632\u0645\u0631", en: "Az-Zumar" },
+  { number: 40, ar: "\u063A\u0627\u0641\u0631", en: "Ghafir" },
+  { number: 41, ar: "\u0641\u0635\u0644\u062A", en: "Fussilat" },
+  { number: 42, ar: "\u0627\u0644\u0634\u0648\u0631\u0649", en: "Ash-Shuraa" },
+  { number: 43, ar: "\u0627\u0644\u0632\u062E\u0631\u0641", en: "Az-Zukhruf" },
+  { number: 44, ar: "\u0627\u0644\u062F\u062E\u0627\u0646", en: "Ad-Dukhan" },
+  { number: 45, ar: "\u0627\u0644\u062C\u0627\u062B\u064A\u0629", en: "Al-Jathiyah" },
+  { number: 46, ar: "\u0627\u0644\u0623\u062D\u0642\u0627\u0641", en: "Al-Ahqaf" },
+  { number: 47, ar: "\u0645\u062D\u0645\u062F", en: "Muhammad" },
+  { number: 48, ar: "\u0627\u0644\u0641\u062A\u062D", en: "Al-Fath" },
+  { number: 49, ar: "\u0627\u0644\u062D\u062C\u0631\u0627\u062A", en: "Al-Hujurat" },
+  { number: 50, ar: "\u0642", en: "Qaf" },
+  { number: 51, ar: "\u0627\u0644\u0630\u0627\u0631\u064A\u0627\u062A", en: "Adh-Dhariyat" },
+  { number: 52, ar: "\u0627\u0644\u0637\u0648\u0631", en: "At-Tur" },
+  { number: 53, ar: "\u0627\u0644\u0646\u062C\u0645", en: "An-Najm" },
+  { number: 54, ar: "\u0627\u0644\u0642\u0645\u0631", en: "Al-Qamar" },
+  { number: 55, ar: "\u0627\u0644\u0631\u062D\u0645\u0646", en: "Ar-Rahman" },
+  { number: 56, ar: "\u0627\u0644\u0648\u0627\u0642\u0639\u0629", en: "Al-Waqiah" },
+  { number: 57, ar: "\u0627\u0644\u062D\u062F\u064A\u062F", en: "Al-Hadid" },
+  { number: 58, ar: "\u0627\u0644\u0645\u062C\u0627\u062F\u0644\u0629", en: "Al-Mujadila" },
+  { number: 59, ar: "\u0627\u0644\u062D\u0634\u0631", en: "Al-Hashr" },
+  { number: 60, ar: "\u0627\u0644\u0645\u0645\u062A\u062D\u0646\u0629", en: "Al-Mumtahanah" },
+  { number: 61, ar: "\u0627\u0644\u0635\u0641", en: "As-Saf" },
+  { number: 62, ar: "\u0627\u0644\u062C\u0645\u0639\u0629", en: "Al-Jumuah" },
+  { number: 63, ar: "\u0627\u0644\u0645\u0646\u0627\u0641\u0642\u0648\u0646", en: "Al-Munafiqun" },
+  { number: 64, ar: "\u0627\u0644\u062A\u063A\u0627\u0628\u0646", en: "At-Taghabun" },
+  { number: 65, ar: "\u0627\u0644\u0637\u0644\u0627\u0642", en: "At-Talaq" },
+  { number: 66, ar: "\u0627\u0644\u062A\u062D\u0631\u064A\u0645", en: "At-Tahrim" },
+  { number: 67, ar: "\u0627\u0644\u0645\u0644\u0643", en: "Al-Mulk" },
+  { number: 68, ar: "\u0627\u0644\u0642\u0644\u0645", en: "Al-Qalam" },
+  { number: 69, ar: "\u0627\u0644\u062D\u0627\u0642\u0629", en: "Al-Haqqah" },
+  { number: 70, ar: "\u0627\u0644\u0645\u0639\u0627\u0631\u062C", en: "Al-Maarij" },
+  { number: 71, ar: "\u0646\u0648\u062D", en: "Nuh" },
+  { number: 72, ar: "\u0627\u0644\u062C\u0646", en: "Al-Jinn" },
+  { number: 73, ar: "\u0627\u0644\u0645\u0632\u0645\u0644", en: "Al-Muzzammil" },
+  { number: 74, ar: "\u0627\u0644\u0645\u062F\u062B\u0631", en: "Al-Muddaththir" },
+  { number: 75, ar: "\u0627\u0644\u0642\u064A\u0627\u0645\u0629", en: "Al-Qiyamah" },
+  { number: 76, ar: "\u0627\u0644\u0625\u0646\u0633\u0627\u0646", en: "Al-Insan" },
+  { number: 77, ar: "\u0627\u0644\u0645\u0631\u0633\u0644\u0627\u062A", en: "Al-Mursalat" },
+  { number: 78, ar: "\u0627\u0644\u0646\u0628\u0623", en: "An-Naba" },
+  { number: 79, ar: "\u0627\u0644\u0646\u0627\u0632\u0639\u0627\u062A", en: "An-Naziat" },
+  { number: 80, ar: "\u0639\u0628\u0633", en: "Abasa" },
+  { number: 81, ar: "\u0627\u0644\u062A\u0643\u0648\u064A\u0631", en: "At-Takwir" },
+  { number: 82, ar: "\u0627\u0644\u0627\u0646\u0641\u0637\u0627\u0631", en: "Al-Infitar" },
+  { number: 83, ar: "\u0627\u0644\u0645\u0637\u0641\u0641\u064A\u0646", en: "Al-Mutaffifin" },
+  { number: 84, ar: "\u0627\u0644\u0627\u0646\u0634\u0642\u0627\u0642", en: "Al-Inshiqaq" },
+  { number: 85, ar: "\u0627\u0644\u0628\u0631\u0648\u062C", en: "Al-Buruj" },
+  { number: 86, ar: "\u0627\u0644\u0637\u0627\u0631\u0642", en: "At-Tariq" },
+  { number: 87, ar: "\u0627\u0644\u0623\u0639\u0644\u0649", en: "Al-Ala" },
+  { number: 88, ar: "\u0627\u0644\u063A\u0627\u0634\u064A\u0629", en: "Al-Ghashiyah" },
+  { number: 89, ar: "\u0627\u0644\u0641\u062C\u0631", en: "Al-Fajr" },
+  { number: 90, ar: "\u0627\u0644\u0628\u0644\u062F", en: "Al-Balad" },
+  { number: 91, ar: "\u0627\u0644\u0634\u0645\u0633", en: "Ash-Shams" },
+  { number: 92, ar: "\u0627\u0644\u0644\u064A\u0644", en: "Al-Layl" },
+  { number: 93, ar: "\u0627\u0644\u0636\u062D\u0649", en: "Ad-Duhaa" },
+  { number: 94, ar: "\u0627\u0644\u0634\u0631\u062D", en: "Ash-Sharh" },
+  { number: 95, ar: "\u0627\u0644\u062A\u064A\u0646", en: "At-Tin" },
+  { number: 96, ar: "\u0627\u0644\u0639\u0644\u0642", en: "Al-Alaq" },
+  { number: 97, ar: "\u0627\u0644\u0642\u062F\u0631", en: "Al-Qadr" },
+  { number: 98, ar: "\u0627\u0644\u0628\u064A\u0646\u0629", en: "Al-Bayyinah" },
+  { number: 99, ar: "\u0627\u0644\u0632\u0644\u0632\u0644\u0629", en: "Az-Zalzalah" },
+  { number: 100, ar: "\u0627\u0644\u0639\u0627\u062F\u064A\u0627\u062A", en: "Al-Adiyat" },
+  { number: 101, ar: "\u0627\u0644\u0642\u0627\u0631\u0639\u0629", en: "Al-Qariah" },
+  { number: 102, ar: "\u0627\u0644\u062A\u0643\u0627\u062B\u0631", en: "At-Takathur" },
+  { number: 103, ar: "\u0627\u0644\u0639\u0635\u0631", en: "Al-Asr" },
+  { number: 104, ar: "\u0627\u0644\u0647\u0645\u0632\u0629", en: "Al-Humazah" },
+  { number: 105, ar: "\u0627\u0644\u0641\u064A\u0644", en: "Al-Fil" },
+  { number: 106, ar: "\u0642\u0631\u064A\u0634", en: "Quraysh" },
+  { number: 107, ar: "\u0627\u0644\u0645\u0627\u0639\u0648\u0646", en: "Al-Maun" },
+  { number: 108, ar: "\u0627\u0644\u0643\u0648\u062B\u0631", en: "Al-Kawthar" },
+  { number: 109, ar: "\u0627\u0644\u0643\u0627\u0641\u0631\u0648\u0646", en: "Al-Kafirun" },
+  { number: 110, ar: "\u0627\u0644\u0646\u0635\u0631", en: "An-Nasr" },
+  { number: 111, ar: "\u0627\u0644\u0645\u0633\u062F", en: "Al-Masad" },
+  { number: 112, ar: "\u0627\u0644\u0625\u062E\u0644\u0627\u0635", en: "Al-Ikhlas" },
+  { number: 113, ar: "\u0627\u0644\u0641\u0644\u0642", en: "Al-Falaq" },
+  { number: 114, ar: "\u0627\u0644\u0646\u0627\u0633", en: "An-Nas" }
+];
+var SURAH_ALIASES = {
+  \u0627\u0644\u0643\u0631\u0633\u064A: 2,
+  "\u0627\u064A\u0647 \u0627\u0644\u0643\u0631\u0633\u064A": 2,
+  "\u0622\u064A\u0629 \u0627\u0644\u0643\u0631\u0633\u064A": 2,
+  "\u0633\u0648\u0631\u0647 \u064A\u0633": 36,
+  \u064A\u0627\u0633\u064A\u0646: 36,
+  "\u0633\u0648\u0631\u0647 \u064A\u0627\u0633\u064A\u0646": 36,
+  \u0639\u0645: 78,
+  "\u062C\u0632\u0621 \u0639\u0645": 78,
+  \u062A\u0628\u0627\u0631\u0643: 67,
+  \u0627\u0644\u0627\u0646\u0634\u0631\u0627\u062D: 94,
+  "\u0627\u0644\u0645 \u0646\u0634\u0631\u062D": 94,
+  \u0627\u0644\u062D\u0645\u062F: 1,
+  \u0627\u0644\u0645\u0639\u0648\u0630\u062A\u064A\u0646: 113,
+  \u062A\u0628\u062A: 111,
+  \u0627\u0644\u0644\u0647\u0628: 111,
+  \u0642\u0644: 112
+};
+function normalizeArabicForMatch(text) {
+  return text.toLowerCase().replace(/[\u064B-\u065F\u0670\u0640]/g, "").replace(/[أإآٱ]/g, "\u0627").replace(/ة/g, "\u0647").replace(/ى/g, "\u064A").replace(/[^\p{L}\p{N}\s-]/gu, " ").replace(/\s+/g, " ").trim();
+}
+var stripPrefixes = (normalized) => normalized.replace(/^(?:شغل|تشغيل|سمعني|اقرا|سوره|قران|القران|الكريم|بصوت)\s+/gu, "").trim();
+function findQuranSurah(query) {
+  const normalized = normalizeArabicForMatch(query);
+  if (!normalized) {
+    return null;
+  }
+  const numericMatch = normalized.match(/^(?:سوره\s+|surah\s+)?(\d{1,3})$/);
+  if (numericMatch) {
+    const num = Number(numericMatch[1]);
+    return QURAN_SURAHS.find((s) => s.number === num) ?? null;
+  }
+  const cleaned = stripPrefixes(stripPrefixes(normalized));
+  const candidates = [cleaned, normalized];
+  for (const [alias, surahNumber] of Object.entries(SURAH_ALIASES)) {
+    const normAlias = normalizeArabicForMatch(alias);
+    if (candidates.some((c) => c === normAlias || c.includes(normAlias))) {
+      return QURAN_SURAHS.find((s) => s.number === surahNumber) ?? null;
+    }
+  }
+  const stripDefinite = (s) => s.replace(/^ال/, "").replace(/^(al|an|ar|as|ash|at|az|adh)-?/i, "");
+  const compact = (s) => stripDefinite(s).replace(/[\s-]+/g, "");
+  for (const candidate of candidates) {
+    const found = QURAN_SURAHS.find((s) => {
+      const ar = normalizeArabicForMatch(s.ar);
+      const en = normalizeArabicForMatch(s.en);
+      return candidate === ar || candidate === en || compact(candidate) === compact(ar) || compact(candidate) === compact(en);
+    });
+    if (found) {
+      return found;
+    }
+  }
+  return QURAN_SURAHS.find((s) => {
+    const ar = normalizeArabicForMatch(s.ar);
+    return ar.length >= 3 && normalized.includes(ar);
+  }) ?? null;
+}
+function findQuranReciter(reciterQuery) {
+  const normalized = normalizeArabicForMatch(reciterQuery ?? "");
+  if (!normalized) {
+    return null;
+  }
+  const ordered = [
+    QURAN_RECITERS.find((r) => r.id === "minshawi_muallim"),
+    ...QURAN_RECITERS.filter((r) => r.id !== "minshawi_muallim")
+  ];
+  for (const reciter of ordered) {
+    if (reciter.aliases.some((alias) => {
+      const normAlias = normalizeArabicForMatch(alias);
+      return normalized.includes(normAlias);
+    })) {
+      return reciter;
+    }
+  }
+  return null;
+}
+function buildQuranAudioUrl(reciter, surahNumber) {
+  const padded = String(surahNumber).padStart(3, "0");
+  return `${reciter.baseUrl}/${padded}.mp3`;
+}
+
+// server/infrastructure/media/internetMediaAdapter.ts
+var BLOCKED_TERMS = [
+  "\u0633\u0643\u0633",
+  "\u0627\u0628\u0627\u062D\u064A",
+  "\u0625\u0628\u0627\u062D\u064A",
+  "\u0645\u062E\u062F\u0631",
+  "\u062D\u0634\u064A\u0634",
+  "\u0643\u062D\u0648\u0644",
+  "\u062E\u0645\u0631",
+  "\u0639\u0646\u0641",
+  "\u062F\u0645\u0648\u064A",
+  "\u0631\u0639\u0628",
+  "\u0642\u062A\u0644",
+  "\u0627\u0646\u062A\u062D\u0627\u0631",
+  "\u0634\u062A\u064A\u0645\u0647",
+  "porn",
+  "sex",
+  "nsfw",
+  "explicit",
+  "18+",
+  "drug",
+  "murder",
+  "suicide",
+  "gore"
+];
+var USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
+function isUnsafeText(text) {
+  const lower = text.toLowerCase();
+  return BLOCKED_TERMS.some((term) => lower.includes(term));
+}
+function toYouTubeMedia(kind, hit) {
+  return {
+    kind,
+    source: "youtube",
+    title: hit.title,
+    subtitle: hit.channel || "YouTube",
+    url: `https://www.youtube.com/watch?v=${hit.videoId}`,
+    embedUrl: `https://www.youtube.com/embed/${hit.videoId}?autoplay=1&rel=0&modestbranding=1`,
+    videoId: hit.videoId,
+    ...hit.duration ? { duration: hit.duration } : {}
+  };
+}
+function parseYouTubeInitialData(html) {
+  const match = html.match(/var ytInitialData\s*=\s*(\{.+?\});<\/script>/s);
+  if (!match?.[1]) {
+    return [];
+  }
+  try {
+    const data = JSON.parse(match[1]);
+    const sections = data.contents?.twoColumnSearchResultsRenderer?.primaryContents?.sectionListRenderer?.contents ?? [];
+    const results = [];
+    const seen = /* @__PURE__ */ new Set();
+    for (const section of sections) {
+      for (const content of section.itemSectionRenderer?.contents ?? []) {
+        const video = content.videoRenderer;
+        const videoId = video?.videoId?.trim();
+        const duration = video?.lengthText?.simpleText?.trim();
+        const title = video?.title?.runs?.map((r) => r.text ?? "").join("").trim() ?? "";
+        const channel = video?.ownerText?.runs?.map((r) => r.text ?? "").join("").trim() ?? "";
+        if (!videoId || !title || !duration || /live/i.test(duration)) {
+          continue;
+        }
+        if (seen.has(videoId) || isUnsafeText(title)) {
+          continue;
+        }
+        seen.add(videoId);
+        results.push({ videoId, title, channel, duration });
+        if (results.length >= 6) {
+          return results;
+        }
+      }
+    }
+    return results;
+  } catch {
+    return [];
+  }
+}
+async function headOk(fetchFn, url) {
+  try {
+    const res = await fetchFn(url, {
+      method: "HEAD",
+      redirect: "follow",
+      signal: AbortSignal.timeout(4e3)
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+async function searchYouTubeHtml(fetchFn, query) {
+  try {
+    const res = await fetchFn(
+      `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}`,
+      {
+        headers: {
+          "User-Agent": USER_AGENT,
+          "Accept-Language": "ar,en;q=0.9"
+        },
+        signal: AbortSignal.timeout(7e3)
+      }
+    );
+    if (!res.ok) {
+      return [];
+    }
+    return parseYouTubeInitialData(await res.text());
+  } catch {
+    return [];
+  }
+}
+async function searchItunes(fetchFn, kind, query) {
+  try {
+    const res = await fetchFn(
+      `https://itunes.apple.com/search?term=${encodeURIComponent(query)}&media=music&limit=5`,
+      { signal: AbortSignal.timeout(5e3) }
+    );
+    if (!res.ok) {
+      return null;
+    }
+    const data = await res.json();
+    const safe = (data.results ?? []).filter(
+      (item) => Boolean(item.previewUrl) && !isUnsafeText(`${item.trackName ?? ""} ${item.artistName ?? ""}`)
+    );
+    const first = safe[0];
+    if (!first?.previewUrl) {
+      return null;
+    }
+    const alternatives = safe.slice(1, 4).map((item) => ({
+      kind,
+      source: "audio",
+      title: item.trackName ?? query,
+      subtitle: item.artistName ?? "iTunes Preview",
+      url: item.previewUrl
+    }));
+    return {
+      kind,
+      source: "audio",
+      title: first.trackName ?? query,
+      subtitle: first.artistName ?? "iTunes Preview",
+      url: first.previewUrl,
+      ...alternatives.length > 0 ? { alternatives } : {}
+    };
+  } catch {
+    return null;
+  }
+}
+function createInternetMediaAdapter(config = {}) {
+  const fetchFn = config.fetchFn ?? fetch;
+  return {
+    async findMedia({ kind, query, reciter }) {
+      const cleanQuery = query.trim();
+      const cleanReciter = reciter?.trim() ?? "";
+      if (!cleanQuery) {
+        throw new InvalidToolArgsError("query is required.");
+      }
+      if (isUnsafeText(`${cleanQuery} ${cleanReciter}`)) {
+        throw new InvalidToolArgsError(
+          "This request is not suitable for children. Please choose a kid-friendly song, nasheed, or Quran recitation."
+        );
+      }
+      if (kind === "quran") {
+        const surah = findQuranSurah(cleanQuery);
+        const requestedReciter = findQuranReciter(cleanReciter || cleanQuery);
+        const unknownCustomReciter = Boolean(cleanReciter) && !requestedReciter;
+        if (surah && !unknownCustomReciter) {
+          const minshawi = QURAN_RECITERS.find((r) => r.id === "minshawi");
+          const candidates = requestedReciter ? [requestedReciter, ...requestedReciter.id === "minshawi_muallim" ? [minshawi] : [], DEFAULT_QURAN_RECITER] : [DEFAULT_QURAN_RECITER];
+          const seenIds = /* @__PURE__ */ new Set();
+          for (const candidate of candidates) {
+            if (seenIds.has(candidate.id)) {
+              continue;
+            }
+            seenIds.add(candidate.id);
+            const url = buildQuranAudioUrl(candidate, surah.number);
+            if (await headOk(fetchFn, url)) {
+              return {
+                kind: "quran",
+                source: "audio",
+                title: `\u0633\u0648\u0631\u0629 ${surah.ar}`,
+                subtitle: `\u0627\u0644\u0642\u0627\u0631\u0626 ${candidate.name}`,
+                url
+              };
+            }
+          }
+        }
+      }
+      const searchQuery = kind === "quran" ? `${cleanQuery} ${cleanReciter} \u0642\u0631\u0622\u0646 \u0643\u0631\u064A\u0645`.trim() : cleanQuery;
+      let hits = await searchYouTubeHtml(fetchFn, searchQuery);
+      if (hits.length === 0 && config.youtubeDataSearch) {
+        try {
+          hits = (await config.youtubeDataSearch(searchQuery)).filter(
+            (hit) => hit.videoId && hit.title && !isUnsafeText(hit.title)
+          );
+        } catch (error) {
+          if (!(error instanceof GoogleAuthMissingError)) {
+            hits = [];
+          }
+        }
+      }
+      if (hits.length > 0) {
+        const first = toYouTubeMedia(kind, hits[0]);
+        const alternatives = hits.slice(1, 4).map((hit) => toYouTubeMedia(kind, hit));
+        return {
+          ...first,
+          ...alternatives.length > 0 ? { alternatives } : {}
+        };
+      }
+      const itunes = await searchItunes(fetchFn, kind, cleanQuery);
+      if (itunes) {
+        return itunes;
+      }
+      throw new InvalidToolArgsError(
+        "Could not find playable audio for that request. Try another Surah or song name."
+      );
     }
   };
 }
@@ -1611,7 +2134,7 @@ function createHttpApp(deps) {
       const result = await deps.runTool(toolName, rawArgs, readSocialHeaders(c));
       return c.json(result, 200);
     } catch (error) {
-      const fallback = toolName === "search_curriculum" ? "Curriculum search failed." : toolName.startsWith("social_") ? "Meta social request failed." : "Google service request failed.";
+      const fallback = toolName === "search_curriculum" ? "Curriculum search failed." : toolName === "play_media" ? "Could not search media on the internet." : toolName.startsWith("social_") ? "Meta social request failed." : "Google service request failed.";
       return fail(c, error, `Tool "${toolName}" failed`, fallback);
     }
   });
@@ -1672,6 +2195,25 @@ function createDoryApp(config) {
   const clock = () => /* @__PURE__ */ new Date();
   const getGoogleAuth = createGoogleAuthClient(config.google);
   const social = createMetaSocialAdapter({ defaults: config.social });
+  const media = createInternetMediaAdapter({
+    youtubeDataSearch: async (query) => {
+      const auth = getGoogleAuth();
+      const youtube = createYouTubeClient2({ version: "v3", auth });
+      const res = await youtube.search.list({
+        part: ["snippet"],
+        q: query,
+        type: ["video"],
+        videoEmbeddable: "true",
+        safeSearch: "strict",
+        maxResults: 5
+      });
+      return (res.data.items ?? []).filter((item) => Boolean(item.id?.videoId && item.snippet?.title)).map((item) => ({
+        videoId: item.id.videoId,
+        title: item.snippet.title,
+        channel: item.snippet.channelTitle ?? "YouTube"
+      }));
+    }
+  });
   const client = config.client.mode === "dev" ? { mode: "dev", devUrl: config.client.devUrl } : { mode: "static", distDir: config.client.distDir };
   const app = createHttpApp({
     issueLiveSession: createIssueLiveSession({
@@ -1690,6 +2232,7 @@ function createDoryApp(config) {
         storeName: config.curriculum.storeName
       }),
       social,
+      media,
       clock,
       limits: config.tools
     }),

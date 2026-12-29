@@ -1,4 +1,5 @@
 import type { Hono } from 'hono';
+import { youtube as createYouTubeClient } from 'googleapis/build/src/apis/youtube/index.js';
 import { createIssueLiveSession } from './application/issueLiveSession.ts';
 import { createRunTool } from './application/runTool.ts';
 import {
@@ -18,6 +19,7 @@ import { createCalendarAdapter } from './infrastructure/google/calendarAdapter.t
 import { createGmailAdapter } from './infrastructure/google/gmailAdapter.ts';
 import { createGoogleAuthClient } from './infrastructure/google/googleAuthClient.ts';
 import { createYouTubeAnalyticsAdapter } from './infrastructure/google/youtubeAnalyticsAdapter.ts';
+import { createInternetMediaAdapter } from './infrastructure/media/internetMediaAdapter.ts';
 import { createMetaSocialAdapter } from './infrastructure/meta/metaSocialAdapter.ts';
 import { createHttpApp, type WebClient } from './interface/http/app.ts';
 
@@ -29,6 +31,27 @@ export function createDoryApp(config: ServerConfig): { app: Hono; client: WebCli
   const clock = () => new Date();
   const getGoogleAuth = createGoogleAuthClient(config.google);
   const social = createMetaSocialAdapter({ defaults: config.social });
+  const media = createInternetMediaAdapter({
+    youtubeDataSearch: async (query) => {
+      const auth = getGoogleAuth();
+      const youtube = createYouTubeClient({ version: 'v3', auth });
+      const res = await youtube.search.list({
+        part: ['snippet'],
+        q: query,
+        type: ['video'],
+        videoEmbeddable: 'true',
+        safeSearch: 'strict',
+        maxResults: 5,
+      });
+      return (res.data.items ?? [])
+        .filter((item) => Boolean(item.id?.videoId && item.snippet?.title))
+        .map((item) => ({
+          videoId: item.id!.videoId!,
+          title: item.snippet!.title!,
+          channel: item.snippet!.channelTitle ?? 'YouTube',
+        }));
+    },
+  });
 
   const client: WebClient =
     config.client.mode === 'dev'
@@ -52,6 +75,7 @@ export function createDoryApp(config: ServerConfig): { app: Hono; client: WebCli
         storeName: config.curriculum.storeName,
       }),
       social,
+      media,
       clock,
       limits: config.tools,
     }),

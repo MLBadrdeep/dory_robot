@@ -13,13 +13,31 @@ export const TOOL_NAMES = [
   'social_list_posts',
   'social_create_post',
   'social_like_post',
+  'play_media',
 ] as const;
 
 export type ToolName = (typeof TOOL_NAMES)[number];
 
 /** Tools executed locally inside the browser (never sent to the server). */
-export const CLIENT_TOOL_NAMES = ['save_child_profile'] as const;
+export const CLIENT_TOOL_NAMES = ['save_child_profile', 'stop_media'] as const;
 export type ClientToolName = (typeof CLIENT_TOOL_NAMES)[number];
+
+export const MEDIA_KINDS = ['quran', 'song'] as const;
+export type MediaKind = (typeof MEDIA_KINDS)[number];
+export type MediaSource = 'audio' | 'youtube';
+
+/** Playable Quran recitation (direct MP3) or song/nasheed (YouTube embed or audio preview). */
+export interface PlayableMedia {
+  readonly kind: MediaKind;
+  readonly source: MediaSource;
+  readonly title: string;
+  readonly subtitle: string;
+  readonly url: string;
+  readonly embedUrl?: string;
+  readonly videoId?: string;
+  readonly duration?: string;
+  readonly alternatives?: readonly Omit<PlayableMedia, 'alternatives'>[];
+}
 
 export const CHILD_GENDERS = ['boy', 'girl'] as const;
 export type ChildGender = (typeof CHILD_GENDERS)[number];

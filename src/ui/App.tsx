@@ -11,6 +11,7 @@ import {
   type ConversationMode,
   type CurriculumGrade,
   type CurriculumSubject,
+  type PlayableMedia,
   type PublicAssistantProfile,
 } from '../../shared/apiContract.ts';
 import type { ClientDeps } from '../application/ports.ts';
@@ -109,6 +110,7 @@ function VoiceStudio({ deps, profile }: VoiceStudioProps) {
   const [teacherOpen, setTeacherOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [socialOpen, setSocialOpen] = useState(false);
+  const [activeMedia, setActiveMedia] = useState<PlayableMedia | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const handleSaveProfileFromVoice = (patch: Readonly<Record<string, unknown>>): ChildProfile => {
@@ -143,6 +145,15 @@ function VoiceStudio({ deps, profile }: VoiceStudioProps) {
     childProfile,
     socialConfig,
     handleSaveProfileFromVoice,
+    activeMedia !== null,
+    (media) => {
+      setActiveMedia(media);
+      setNotice(`${media.kind === 'quran' ? '🕌' : '🎵'} جاري تشغيل: ${media.title}`);
+    },
+    () => {
+      setActiveMedia(null);
+      setNotice('⏹️ تم إيقاف التشغيل.');
+    },
   );
   const active = isSessionActive(status);
   const socialSummary = toSocialSummary(socialConfig);
@@ -404,7 +415,81 @@ function VoiceStudio({ deps, profile }: VoiceStudioProps) {
           onClose={() => setSocialOpen(false)}
         />
       ) : null}
+
+      {activeMedia ? (
+        <MediaPlayerCard
+          media={activeMedia}
+          onSwitch={(next) => setActiveMedia({ ...next, alternatives: activeMedia.alternatives })}
+          onClose={() => setActiveMedia(null)}
+        />
+      ) : null}
     </main>
+  );
+}
+
+interface MediaPlayerCardProps {
+  readonly media: PlayableMedia;
+  readonly onSwitch: (next: Omit<PlayableMedia, 'alternatives'>) => void;
+  readonly onClose: () => void;
+}
+
+/** Floating player for Quran recitations (direct MP3) and kids songs/nasheeds (YouTube embed / audio). */
+function MediaPlayerCard({ media, onSwitch, onClose }: MediaPlayerCardProps) {
+  return (
+    <aside className="pill media-card" dir="rtl" aria-label="مشغل الصوت والفيديو">
+      <div className="media-head">
+        <div className="media-meta">
+          <span className="media-icon" aria-hidden="true">
+            {media.kind === 'quran' ? '🕌' : '🎵'}
+          </span>
+          <div className="media-titles">
+            <strong className="media-title">{media.title}</strong>
+            <span className="media-subtitle">
+              {media.subtitle}
+              {media.duration ? ` • ${media.duration}` : ''}
+            </span>
+          </div>
+        </div>
+        <button type="button" className="media-stop" onClick={onClose} aria-label="إيقاف التشغيل">
+          ⏹️ إيقاف
+        </button>
+      </div>
+
+      {media.source === 'audio' ? (
+        <audio key={media.url} src={media.url} controls autoPlay className="media-audio" />
+      ) : (
+        <div className="media-youtube-wrap">
+          <iframe
+            key={media.videoId ?? media.embedUrl}
+            src={media.embedUrl}
+            className="media-iframe"
+            allow="autoplay; encrypted-media; picture-in-picture"
+            allowFullScreen
+            title={media.title}
+          />
+          <div className="media-footer">
+            {media.alternatives && media.alternatives.length > 0 ? (
+              <div className="media-alts">
+                {media.alternatives.map((alt) => (
+                  <button
+                    key={alt.url}
+                    type="button"
+                    className={`media-alt-chip ${alt.url === media.url ? 'media-alt-chip--on' : ''}`}
+                    onClick={() => onSwitch(alt)}
+                    title={alt.title}
+                  >
+                    {alt.title.length > 26 ? `${alt.title.slice(0, 26)}…` : alt.title}
+                  </button>
+                ))}
+              </div>
+            ) : null}
+            <a href={media.url} target="_blank" rel="noreferrer" className="media-ext-link">
+              فتح على يوتيوب ↗
+            </a>
+          </div>
+        </div>
+      )}
+    </aside>
   );
 }
 

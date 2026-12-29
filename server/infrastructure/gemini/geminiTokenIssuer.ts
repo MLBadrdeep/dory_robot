@@ -133,6 +133,41 @@ export const DORY_TOOL_DECLARATIONS: FunctionDeclaration[] = [
       required: ['platform', 'postId'],
     },
   },
+  {
+    name: 'play_media',
+    description:
+      'Searches the internet and plays real Quran recitations (all 114 surahs, direct MP3 from famous reciters including Minshawi Muallim for kids) or kid-safe songs, nasheeds, and cartoon/educational music right inside the app.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        kind: {
+          type: Type.STRING,
+          enum: ['quran', 'song'],
+          description: 'Use quran for Quran surahs/recitations, song for kids songs/nasheeds/music.',
+        },
+        query: {
+          type: Type.STRING,
+          description:
+            'Surah name/number (e.g. "سورة الكهف", "آية الكرسي", "الإخلاص") or song/nasheed search query (e.g. "أغنية يا طيبة للأطفال", "أناشيد طيور الجنة").',
+        },
+        reciter: {
+          type: Type.STRING,
+          description:
+            'Optional Quran reciter name (e.g. "العفاسي", "المنشاوي المعلم", "المنشاوي", "الحصري", "عبد الباسط", "ماهر المعيقلي").',
+        },
+      },
+      required: ['kind', 'query'],
+    },
+  },
+  {
+    name: 'stop_media',
+    description:
+      'Stops and closes the currently playing Quran recitation or song player immediately when the user asks to stop, close, or pause.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {},
+    },
+  },
 ];
 
 /**

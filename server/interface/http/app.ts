@@ -201,9 +201,11 @@ export function createHttpApp(deps: HttpAppDeps): Hono {
       const fallback =
         toolName === 'search_curriculum'
           ? 'Curriculum search failed.'
-          : toolName.startsWith('social_')
-            ? 'Meta social request failed.'
-            : 'Google service request failed.';
+          : toolName === 'play_media'
+            ? 'Could not search media on the internet.'
+            : toolName.startsWith('social_')
+              ? 'Meta social request failed.'
+              : 'Google service request failed.';
       return fail(c, error, `Tool "${toolName}" failed`, fallback);
     }
   });

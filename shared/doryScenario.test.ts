@@ -39,6 +39,9 @@ describe('doryScenario', () => {
       'social_create_post',
       'social_like_post',
       'confirmed: true',
+      'play_media',
+      'stop_media',
+      'المنشاوي المعلم',
     ]) {
       expect(DORY_SCENARIO).toContain(term);
     }
