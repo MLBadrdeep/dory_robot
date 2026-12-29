@@ -144,4 +144,24 @@ export function computeRmsLevel(samples: Float32Array): number {
   return Math.max(0, Math.min(1, rms));
 }
 
+const silenceBase64Cache = new Map<number, string>();
+
+/**
+ * Returns a cached base64-encoded silent 16-bit PCM chunk with `sampleCount` zero samples.
+ * Keeps Gemini Live's server-side VAD clock advancing when local gating suppresses noise/other speakers.
+ */
+export function createSilenceBase64(sampleCount: number): string {
+  const count = Math.floor(sampleCount);
+  if (count <= 0) {
+    return '';
+  }
+  const cached = silenceBase64Cache.get(count);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const encoded = int16ToBase64(new Int16Array(count));
+  silenceBase64Cache.set(count, encoded);
+  return encoded;
+}
+
 export { INT16_MAX, INT16_MIN };

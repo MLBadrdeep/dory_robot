@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   base64ToInt16,
   computeRmsLevel,
+  createSilenceBase64,
   downsampleFloat32,
   float32ToInt16Pcm,
   int16PcmToFloat32,
@@ -70,5 +71,18 @@ describe('PCM audio utilities', () => {
     expect(computeRmsLevel(silence)).toBe(0);
     expect(computeRmsLevel(fullScale)).toBeCloseTo(1, 5);
     expect(computeRmsLevel(clipped)).toBe(1);
+  });
+
+  it('creates cached base64 digital silence chunks of exact sample count', () => {
+    expect(createSilenceBase64(0)).toBe('');
+    expect(createSilenceBase64(-10)).toBe('');
+
+    const first = createSilenceBase64(1024);
+    const second = createSilenceBase64(1024);
+    expect(first).toBe(second);
+
+    const decoded = base64ToInt16(first);
+    expect(decoded.length).toBe(1024);
+    expect(decoded.every((s) => s === 0)).toBe(true);
   });
 });

@@ -1,11 +1,11 @@
 /**
- * AudioWorklet processor that buffers mono mic input into ~2048-sample frames
- * and posts Float32Array copies to the main thread for 16 kHz PCM conversion.
+ * AudioWorklet processor that buffers mono mic input into 1024-sample frames
+ * (~64 ms @ 16 kHz / ~21 ms @ 48 kHz) and posts Float32Array copies to the main thread.
  */
 class PcmCaptureProcessor extends AudioWorkletProcessor {
   constructor() {
     super();
-    this.bufferSize = 2048;
+    this.bufferSize = 1024;
     this.buffer = new Float32Array(this.bufferSize);
     this.offset = 0;
   }

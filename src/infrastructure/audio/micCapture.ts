@@ -9,6 +9,8 @@ import {
 /** Path and processor name of the AudioWorklet in /public (code contract, not config). */
 const WORKLET_URL = '/pcm-capture-worklet.js';
 const WORKLET_PROCESSOR = 'pcm-capture-processor';
+/** ~64 ms chunks at 16 kHz regardless of hardware sample rate (16 / 44.1 / 48 kHz). */
+const TARGET_FRAME_SAMPLES = 1024;
 
 export interface MicCaptureOptions {
   readonly sampleRate: number;
@@ -50,6 +52,7 @@ export class MicCapture implements AudioInput {
   private silentGainNode: GainNode | null = null;
   private muted = false;
   private currentLevel = 0;
+  private pendingSamples: Float32Array = new Float32Array(0);
 
   constructor(options: MicCaptureOptions) {
     this.onAudioChunk = options.onAudioChunk;
@@ -75,7 +78,8 @@ export class MicCapture implements AudioInput {
           channelCount: 1,
           echoCancellation: true,
           noiseSuppression: true,
-          autoGainControl: true,
+          // Keep AGC off so inverse-square distance loudness cues remain intact for closest-speaker focus.
+          autoGainControl: false,
         },
       });
       this.mediaStream = stream;
@@ -109,11 +113,29 @@ export class MicCapture implements AudioInput {
           return;
         }
 
-        const rms = computeRmsLevel(samples);
-        this.currentLevel = rms;
-        const pcm16 = float32ToInt16Pcm(samples);
-        const base64 = int16ToBase64(pcm16);
-        this.onAudioChunk(base64, rms, samples);
+        const merged =
+          this.pendingSamples.length === 0
+            ? samples
+            : (() => {
+                const combined = new Float32Array(this.pendingSamples.length + samples.length);
+                combined.set(this.pendingSamples, 0);
+                combined.set(samples, this.pendingSamples.length);
+                return combined;
+              })();
+
+        let offset = 0;
+        while (merged.length - offset >= TARGET_FRAME_SAMPLES) {
+          const frame = merged.slice(offset, offset + TARGET_FRAME_SAMPLES);
+          offset += TARGET_FRAME_SAMPLES;
+          const rms = computeRmsLevel(frame);
+          this.currentLevel = rms;
+          const pcm16 = float32ToInt16Pcm(frame);
+          const base64 = int16ToBase64(pcm16);
+          this.onAudioChunk(base64, rms, frame);
+        }
+
+        this.pendingSamples =
+          offset < merged.length ? merged.slice(offset) : new Float32Array(0);
       };
 
       let attachedWorklet = false;
@@ -133,7 +155,7 @@ export class MicCapture implements AudioInput {
 
       if (!attachedWorklet) {
         // Fallback for mobile WebViews or older iOS Safari without AudioWorklet.
-        const processor = context.createScriptProcessor(2048, 1, 1);
+        const processor = context.createScriptProcessor(1024, 1, 1);
         processor.onaudioprocess = (event: AudioProcessingEvent) => {
           const input = event.inputBuffer.getChannelData(0);
           handleRawSamples(new Float32Array(input));
@@ -163,6 +185,7 @@ export class MicCapture implements AudioInput {
     this.muted = muted;
     if (muted) {
       this.currentLevel = 0;
+      this.pendingSamples = new Float32Array(0);
     }
   }
 
@@ -178,6 +201,7 @@ export class MicCapture implements AudioInput {
    */
   async stop(): Promise<void> {
     this.currentLevel = 0;
+    this.pendingSamples = new Float32Array(0);
 
     if (this.workletNode) {
       this.workletNode.port.onmessage = null;

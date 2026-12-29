@@ -25,10 +25,12 @@ import {
   shouldSendSilenceNudge,
   SPEECH_RMS_THRESHOLD,
 } from '../../domain/initiative.ts';
+import { createSilenceBase64 } from '../../domain/pcm.ts';
 import { isSessionActive, type SessionStatus } from '../../domain/sessionStatus.ts';
 import {
+  ClosestSpeakerFocusGate,
   SpeakerEnrollmentSession,
-  SpeakerVerificationGate,
+  type VoiceFocusMode,
   type VoiceLockSensitivity,
   type VoiceprintProfile,
 } from '../../domain/speakerLock.ts';
@@ -43,6 +45,7 @@ export type VoiceLockUiState =
 
 export interface VoiceLockOptions {
   readonly enabled: boolean;
+  readonly mode: VoiceFocusMode;
   readonly sensitivity: VoiceLockSensitivity;
   readonly voiceprint: VoiceprintProfile | null;
   readonly deviceId: string;
@@ -65,9 +68,6 @@ export interface VoiceSessionState {
   /** Sends text context now, or queues it until the session is connected. Returns true if sent now. */
   readonly shareContext: (text: string) => boolean;
 }
-
-/** 64 ms silent PCM chunk (1024 samples @ 16 kHz) sent once when gating blocks a stranger mid-turn. */
-const SILENCE_PULSE_B64 = btoa(String.fromCharCode(0).repeat(2048));
 
 function toToolResponseRecord(result: unknown): Readonly<Record<string, unknown>> {
   if (result !== null && typeof result === 'object' && !Array.isArray(result)) {
@@ -114,8 +114,7 @@ export function useVoiceSession(
   const voicePitchFactorRef = useRef(voicePitchFactor);
   const voiceLockRef = useRef<VoiceLockOptions | undefined>(voiceLock);
   const enrollmentRef = useRef<SpeakerEnrollmentSession | null>(null);
-  const gateRef = useRef<SpeakerVerificationGate | null>(null);
-  const lastGateAllowedRef = useRef(false);
+  const gateRef = useRef<ClosestSpeakerFocusGate | null>(null);
   const lockUiStateRef = useRef<VoiceLockUiState>('off');
   const wakeLockRef = useRef<WakeLockSentinel | null>(null);
   const connectionRef = useRef<LiveConnection | null>(null);
@@ -170,21 +169,56 @@ export function useVoiceSession(
     }
   }, []);
 
+  // Keep latest callbacks/metadata without resetting the live DSP gate on every render.
   useEffect(() => {
     voiceLockRef.current = voiceLock;
-    if (!voiceLock || !voiceLock.enabled) {
+  }, [voiceLock]);
+
+  const lockEnabled = voiceLock?.enabled ?? false;
+  const lockMode: VoiceFocusMode = voiceLock?.mode ?? 'closest';
+  const lockSensitivity: VoiceLockSensitivity = voiceLock?.sensitivity ?? 'balanced';
+  const lockVoiceprint = voiceLock?.voiceprint ?? null;
+
+  useEffect(() => {
+    if (!lockEnabled) {
       gateRef.current = null;
       enrollmentRef.current = null;
       setLockUi('off');
       return;
     }
-    if (voiceLock.voiceprint) {
+
+    if (lockMode === 'closest') {
       enrollmentRef.current = null;
       if (gateRef.current) {
-        gateRef.current.setProfile(voiceLock.voiceprint);
-        gateRef.current.setSensitivity(voiceLock.sensitivity);
+        gateRef.current.setMode('closest');
+        gateRef.current.setSensitivity(lockSensitivity);
+        gateRef.current.setVoiceprint(lockVoiceprint);
       } else {
-        gateRef.current = new SpeakerVerificationGate(voiceLock.voiceprint, voiceLock.sensitivity);
+        gateRef.current = new ClosestSpeakerFocusGate({
+          mode: 'closest',
+          sensitivity: lockSensitivity,
+          voiceprint: lockVoiceprint,
+        });
+      }
+      if (lockUiStateRef.current === 'off' || lockUiStateRef.current === 'enrolling') {
+        setLockUi('listening_locked');
+      }
+      return;
+    }
+
+    // Voiceprint lock mode
+    if (lockVoiceprint) {
+      enrollmentRef.current = null;
+      if (gateRef.current) {
+        gateRef.current.setMode('voiceprint');
+        gateRef.current.setSensitivity(lockSensitivity);
+        gateRef.current.setVoiceprint(lockVoiceprint);
+      } else {
+        gateRef.current = new ClosestSpeakerFocusGate({
+          mode: 'voiceprint',
+          sensitivity: lockSensitivity,
+          voiceprint: lockVoiceprint,
+        });
       }
       if (lockUiStateRef.current === 'off' || lockUiStateRef.current === 'enrolling') {
         setLockUi('listening_locked');
@@ -195,7 +229,7 @@ export function useVoiceSession(
         setLockUi('enrolling');
       }
     }
-  }, [voiceLock, setLockUi]);
+  }, [lockEnabled, lockMode, lockSensitivity, lockVoiceprint, setLockUi]);
 
   const updateStatus = useCallback((next: SessionStatus) => {
     statusRef.current = next;
@@ -229,12 +263,11 @@ export function useVoiceSession(
     activeToolCallsRef.current.clear();
     setActiveTools([]);
     enrollmentRef.current = null;
-    lastGateAllowedRef.current = false;
     gateRef.current?.reset();
     setEnrollmentProgress(0);
     setLockUi(
       voiceLockRef.current?.enabled
-        ? voiceLockRef.current.voiceprint
+        ? voiceLockRef.current.mode === 'closest' || voiceLockRef.current.voiceprint
           ? 'listening_locked'
           : 'off'
         : 'off',
@@ -469,8 +502,12 @@ export function useVoiceSession(
 
       const initialLock = voiceLockRef.current;
       if (initialLock?.enabled) {
-        if (initialLock.voiceprint) {
-          gateRef.current = new SpeakerVerificationGate(initialLock.voiceprint, initialLock.sensitivity);
+        if (initialLock.mode === 'closest' || initialLock.voiceprint) {
+          gateRef.current = new ClosestSpeakerFocusGate({
+            mode: initialLock.mode,
+            sensitivity: initialLock.sensitivity,
+            voiceprint: initialLock.voiceprint,
+          });
           enrollmentRef.current = null;
           setLockUi('listening_locked');
         } else {
@@ -496,8 +533,8 @@ export function useVoiceSession(
 
           const lock = voiceLockRef.current;
           if (lock?.enabled && samples && samples.length > 0) {
-            if (!lock.voiceprint && !gateRef.current) {
-              // Case A: first-time auto-enrollment while conversing normally.
+            if (lock.mode === 'voiceprint' && !lock.voiceprint && !gateRef.current) {
+              // First-time auto-enrollment (voiceprint mode only).
               const enrollee = enrollmentRef.current ?? new SpeakerEnrollmentSession();
               enrollmentRef.current = enrollee;
               const step = enrollee.addFrame(samples, profile.audio.inputSampleRate);
@@ -507,23 +544,28 @@ export function useVoiceSession(
               if (step.ready) {
                 const vp = enrollee.buildVoiceprint(lock.deviceId, lock.ownerName);
                 enrollmentRef.current = null;
-                gateRef.current = new SpeakerVerificationGate(vp, lock.sensitivity);
+                gateRef.current = new ClosestSpeakerFocusGate({
+                  mode: 'voiceprint',
+                  sensitivity: lock.sensitivity,
+                  voiceprint: vp,
+                });
                 setEnrollmentProgress(1);
                 setLockUi('listening_locked');
                 lock.onVoiceprintEnrolled(vp);
               }
             } else if (gateRef.current) {
-              // Case B: voiceprint locked — gate out any voice other than the owner.
               const verdict = gateRef.current.evaluate(
                 samples,
                 profile.audio.inputSampleRate,
                 Date.now(),
+                { isModelSpeaking: statusRef.current === 'speaking' },
               );
               if (!verdict.allowAudio) {
-                if (lastGateAllowedRef.current) {
-                  lastGateAllowedRef.current = false;
+                // ALWAYS stream matching-length digital silence so Gemini Live's server VAD clock advances.
+                const silenceB64 = createSilenceBase64(samples.length);
+                if (silenceB64) {
                   try {
-                    active.sendAudio(SILENCE_PULSE_B64, profile.audio.inputSampleRate);
+                    active.sendAudio(silenceB64, profile.audio.inputSampleRate);
                   } catch {
                     // Socket may already be closing.
                   }
@@ -531,10 +573,11 @@ export function useVoiceSession(
                 if (verdict.decision === 'rejected') {
                   inputLevelRef.current = 0;
                   setLockUi('rejected');
+                } else if (lockUiStateRef.current === 'rejected') {
+                  setLockUi('listening_locked');
                 }
                 return;
               }
-              lastGateAllowedRef.current = true;
               if (verdict.decision === 'match') {
                 lastActivityAtRef.current = Date.now();
                 silenceNudgesRef.current = 0;

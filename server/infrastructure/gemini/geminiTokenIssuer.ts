@@ -1,4 +1,11 @@
-import { GoogleGenAI, Modality, Type, type FunctionDeclaration } from '@google/genai';
+import {
+  EndSensitivity,
+  GoogleGenAI,
+  Modality,
+  StartSensitivity,
+  Type,
+  type FunctionDeclaration,
+} from '@google/genai';
 import type { LiveTokenIssuer } from '../../application/ports.ts';
 import { CURRICULUM_SUBJECTS } from '../../domain/curriculum.ts';
 import { TokenIssuerError } from '../../domain/errors.ts';
@@ -192,6 +199,14 @@ export function createGeminiTokenIssuer(apiKey: string): LiveTokenIssuer {
               speechConfig: {
                 languageCode: request.languageCode,
                 voiceConfig: { prebuiltVoiceConfig: { voiceName: request.voiceName } },
+              },
+              realtimeInputConfig: {
+                automaticActivityDetection: {
+                  startOfSpeechSensitivity: StartSensitivity.START_SENSITIVITY_HIGH,
+                  endOfSpeechSensitivity: EndSensitivity.END_SENSITIVITY_HIGH,
+                  prefixPaddingMs: 120,
+                  silenceDurationMs: 420,
+                },
               },
               tools: [{ functionDeclarations: DORY_TOOL_DECLARATIONS }],
             },

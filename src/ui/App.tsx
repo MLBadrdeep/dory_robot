@@ -30,15 +30,20 @@ import { buildModeSwitchPrompt } from '../domain/initiative.ts';
 import { isSessionActive } from '../domain/sessionStatus.ts';
 import {
   clearVoiceprint,
+  loadVoiceFocusMode,
   loadVoiceLockEnabled,
   loadVoiceLockSensitivity,
   loadVoiceprint,
+  saveVoiceFocusMode,
   saveVoiceLockEnabled,
   saveVoiceLockSensitivity,
   saveVoiceprint,
   SpeakerEnrollmentSession,
+  VOICE_FOCUS_MODE_LABELS,
+  VOICE_FOCUS_MODES,
   VOICE_LOCK_LABELS,
   VOICE_LOCK_SENSITIVITIES,
+  type VoiceFocusMode,
   type VoiceLockSensitivity,
   type VoiceprintProfile,
 } from '../domain/speakerLock.ts';
@@ -133,6 +138,7 @@ function VoiceStudio({ deps, profile }: VoiceStudioProps) {
   const [voiceStyle, setVoiceStyle] = useState<VoiceStyle>(readStoredVoiceStyle);
   const [voiceprint, setVoiceprint] = useState<VoiceprintProfile | null>(() => loadVoiceprint());
   const [voiceLockEnabled, setVoiceLockEnabled] = useState<boolean>(() => loadVoiceLockEnabled());
+  const [voiceFocusMode, setVoiceFocusMode] = useState<VoiceFocusMode>(() => loadVoiceFocusMode());
   const [voiceLockSensitivity, setVoiceLockSensitivity] = useState<VoiceLockSensitivity>(() =>
     loadVoiceLockSensitivity(),
   );
@@ -193,6 +199,7 @@ function VoiceStudio({ deps, profile }: VoiceStudioProps) {
     VOICE_STYLE_PRESETS[voiceStyle].factor,
     {
       enabled: voiceLockEnabled,
+      mode: voiceFocusMode,
       sensitivity: voiceLockSensitivity,
       voiceprint,
       deviceId: childProfile.deviceId,
@@ -231,6 +238,10 @@ function VoiceStudio({ deps, profile }: VoiceStudioProps) {
   useEffect(() => {
     saveVoiceLockEnabled(voiceLockEnabled);
   }, [voiceLockEnabled]);
+
+  useEffect(() => {
+    saveVoiceFocusMode(voiceFocusMode);
+  }, [voiceFocusMode]);
 
   useEffect(() => {
     saveVoiceLockSensitivity(voiceLockSensitivity);
@@ -346,11 +357,20 @@ function VoiceStudio({ deps, profile }: VoiceStudioProps) {
         <div className="top-actions">
           <button
             type="button"
-            className={`pill action-pill ${voiceLockEnabled && voiceprint ? 'action-pill--linked' : ''}`}
+            className={`pill action-pill ${
+              voiceLockEnabled && (voiceFocusMode === 'closest' || voiceprint)
+                ? 'action-pill--linked'
+                : ''
+            }`}
             onClick={() => setProfileOpen(true)}
-            title="بيانات الطفل وبصمة الصوت المحفوظة على الجهاز ده"
+            title="بيانات الطفل وتركيز الصوت المحفوظ على الجهاز ده"
           >
-            {voiceLockEnabled && voiceprint ? '🔒' : '👤'} {childProfile.name || 'بياناتي'}
+            {voiceLockEnabled && voiceFocusMode === 'closest'
+              ? '🎯'
+              : voiceLockEnabled && voiceFocusMode === 'voiceprint' && voiceprint
+                ? '🔒'
+                : '👤'}{' '}
+            {childProfile.name || 'بياناتي'}
           </button>
           <button
             type="button"
@@ -386,7 +406,9 @@ function VoiceStudio({ deps, profile }: VoiceStudioProps) {
         </div>
       ) : active && voiceLockState === 'rejected' ? (
         <div className="pill lock-status lock-status--blocked" role="status" aria-live="polite">
-          🔒 صوت مختلف — دوري بتسمع {childProfile.name || 'صاحب الجهاز'} بس
+          {voiceFocusMode === 'closest'
+            ? '🎯 صوت بعيد أو غير واضح — دوري بتركّز مع الأقرب والأوضح'
+            : `🔒 صوت مختلف — دوري بتسمع ${childProfile.name || 'صاحب الجهاز'} بس`}
         </div>
       ) : null}
 
@@ -463,11 +485,13 @@ function VoiceStudio({ deps, profile }: VoiceStudioProps) {
           voiceStyle={voiceStyle}
           voiceprint={voiceprint}
           voiceLockEnabled={voiceLockEnabled}
+          voiceFocusMode={voiceFocusMode}
           voiceLockSensitivity={voiceLockSensitivity}
           sessionActive={active}
           assistantName={profile.name}
           onVoiceStyleChange={setVoiceStyle}
           onVoiceLockEnabledChange={setVoiceLockEnabled}
+          onVoiceFocusModeChange={setVoiceFocusMode}
           onVoiceLockSensitivityChange={setVoiceLockSensitivity}
           onVoiceprintChange={(vp) => {
             setVoiceprint(vp);
@@ -593,11 +617,13 @@ interface ProfilePanelProps {
   readonly voiceStyle: VoiceStyle;
   readonly voiceprint: VoiceprintProfile | null;
   readonly voiceLockEnabled: boolean;
+  readonly voiceFocusMode: VoiceFocusMode;
   readonly voiceLockSensitivity: VoiceLockSensitivity;
   readonly sessionActive: boolean;
   readonly assistantName: string;
   readonly onVoiceStyleChange: (next: VoiceStyle) => void;
   readonly onVoiceLockEnabledChange: (enabled: boolean) => void;
+  readonly onVoiceFocusModeChange: (next: VoiceFocusMode) => void;
   readonly onVoiceLockSensitivityChange: (next: VoiceLockSensitivity) => void;
   readonly onVoiceprintChange: (next: VoiceprintProfile | null) => void;
   readonly onSave: (next: ChildProfile) => void;
@@ -613,11 +639,13 @@ function ProfilePanel({
   voiceStyle,
   voiceprint,
   voiceLockEnabled,
+  voiceFocusMode,
   voiceLockSensitivity,
   sessionActive,
   assistantName,
   onVoiceStyleChange,
   onVoiceLockEnabledChange,
+  onVoiceFocusModeChange,
   onVoiceLockSensitivityChange,
   onVoiceprintChange,
   onSave,
@@ -803,9 +831,9 @@ function ProfilePanel({
           </select>
         </label>
 
-        <section className="voiceprint-box" aria-label="بصمة الصوت">
+        <section className="voiceprint-box" aria-label="تركيز الصوت">
           <div className="voiceprint-head">
-            <strong>🔒 بصمة الصوت (التعرف على الصوت)</strong>
+            <strong>🎯 تركيز الصوت (الأقرب والأوضح)</strong>
             <label className="voiceprint-toggle">
               <input
                 type="checkbox"
@@ -815,14 +843,29 @@ function ProfilePanel({
               <span>مفعّل</span>
             </label>
           </div>
+          <label>
+            طريقة تحديد الصوت
+            <select
+              value={voiceFocusMode}
+              onChange={(event) => onVoiceFocusModeChange(event.target.value as VoiceFocusMode)}
+            >
+              {VOICE_FOCUS_MODES.map((item) => (
+                <option key={item} value={item}>
+                  {VOICE_FOCUS_MODE_LABELS[item]}
+                </option>
+              ))}
+            </select>
+          </label>
           <p className="voiceprint-desc">
-            {voiceprint
-              ? `✅ البصمة محفوظة — ${assistantName} بتسمع ${voiceprint.ownerName || name || 'صاحب الجهاز'} بس وما بتردش على أي صوت تاني.`
-              : `🎙️ لسه ما اتسجلتش بصمة صوت — ${assistantName} هتتعرف على صوتك تلقائياً أول ما تتكلم، أو سجّلها دلوقتي في 3 ثواني.`}
+            {voiceFocusMode === 'closest'
+              ? `🎯 ${assistantName} بتسمع تلقائياً الشخص الأقرب والأوضح صوتاً للميكروفون، وتعزل الضوضاء والأصوات البعيدة من غير ما تحتاج تسجيل بصمة.`
+              : voiceprint
+                ? `✅ البصمة محفوظة — ${assistantName} بتسمع ${voiceprint.ownerName || name || 'صاحب الجهاز'} بس وما بتردش على أي صوت تاني.`
+                : `🎙️ لسه ما اتسجلتش بصمة صوت — ${assistantName} هتتعرف على صوتك تلقائياً أول ما تتكلم، أو سجّلها دلوقتي في 3 ثواني.`}
           </p>
 
           <label>
-            دقة مطابقة الصوت
+            حساسية عزل الضوضاء والأصوات البعيدة
             <select
               value={voiceLockSensitivity}
               onChange={(event) =>
@@ -837,40 +880,42 @@ function ProfilePanel({
             </select>
           </label>
 
-          {recording ? (
-            <div className="voiceprint-progress-wrap">
-              <p className="voiceprint-prompt">
-                اتكلم دلوقتي: «أهلاً يا {assistantName}، ده صوتي عشان تحفظيه» ({Math.round(recProgress * 100)}%)
-              </p>
-              <div className="voiceprint-bar">
-                <div className="voiceprint-bar-fill" style={{ width: `${Math.round(recProgress * 100)}%` }} />
+          {voiceFocusMode === 'voiceprint' ? (
+            recording ? (
+              <div className="voiceprint-progress-wrap">
+                <p className="voiceprint-prompt">
+                  اتكلم دلوقتي: «أهلاً يا {assistantName}، ده صوتي عشان تحفظيه» ({Math.round(recProgress * 100)}%)
+                </p>
+                <div className="voiceprint-bar">
+                  <div className="voiceprint-bar-fill" style={{ width: `${Math.round(recProgress * 100)}%` }} />
+                </div>
+                <button type="button" className="teacher-cancel" onClick={() => void stopEnrollment()}>
+                  إلغاء التسجيل
+                </button>
               </div>
-              <button type="button" className="teacher-cancel" onClick={() => void stopEnrollment()}>
-                إلغاء التسجيل
-              </button>
-            </div>
-          ) : (
-            <div className="voiceprint-btns">
-              <button
-                type="button"
-                className="voiceprint-rec-btn"
-                onClick={() => void startEnrollment()}
-                disabled={sessionActive}
-                title={sessionActive ? 'اقفل المكالمة الأول لتسجيل بصمة جديدة' : 'سجّل بصمة صوتك'}
-              >
-                🎙️ {voiceprint ? 'إعادة تسجيل البصمة (3 ثواني)' : 'سجّل بصمة صوتك الآن (3 ثواني)'}
-              </button>
-              {voiceprint ? (
+            ) : (
+              <div className="voiceprint-btns">
                 <button
                   type="button"
-                  className="teacher-cancel"
-                  onClick={() => onVoiceprintChange(null)}
+                  className="voiceprint-rec-btn"
+                  onClick={() => void startEnrollment()}
+                  disabled={sessionActive}
+                  title={sessionActive ? 'اقفل المكالمة الأول لتسجيل بصمة جديدة' : 'سجّل بصمة صوتك'}
                 >
-                  مسح البصمة
+                  🎙️ {voiceprint ? 'إعادة تسجيل البصمة (3 ثواني)' : 'سجّل بصمة صوتك الآن (3 ثواني)'}
                 </button>
-              ) : null}
-            </div>
-          )}
+                {voiceprint ? (
+                  <button
+                    type="button"
+                    className="teacher-cancel"
+                    onClick={() => onVoiceprintChange(null)}
+                  >
+                    مسح البصمة
+                  </button>
+                ) : null}
+              </div>
+            )
+          ) : null}
           {recError ? <p className="teacher-message teacher-message--error">{recError}</p> : null}
         </section>
 
