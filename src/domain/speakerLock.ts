@@ -45,9 +45,9 @@ interface FocusThresholds {
 }
 
 const FOCUS_THRESHOLDS: Readonly<Record<VoiceLockSensitivity, FocusThresholds>> = {
-  relaxed: { openSnr: 1.8, openRelRatio: 0.28, openClarity: 0.42, minSpeechBand: 0.30 },
-  balanced: { openSnr: 2.3, openRelRatio: 0.38, openClarity: 0.48, minSpeechBand: 0.34 },
-  strict: { openSnr: 3.1, openRelRatio: 0.50, openClarity: 0.56, minSpeechBand: 0.38 },
+  relaxed: { openSnr: 1.65, openRelRatio: 0.25, openClarity: 0.40, minSpeechBand: 0.28 },
+  balanced: { openSnr: 2.0, openRelRatio: 0.34, openClarity: 0.46, minSpeechBand: 0.32 },
+  strict: { openSnr: 2.8, openRelRatio: 0.46, openClarity: 0.54, minSpeechBand: 0.36 },
 };
 
 /** ~0.6–1.5 seconds of clean voiced speech depending on frame size. */
@@ -500,6 +500,11 @@ export interface SpeakerGateResult {
   readonly score: number | null;
   readonly allowAudio: boolean;
   readonly recommendedGain?: number;
+  readonly rms?: number;
+  readonly noiseFloor?: number;
+  readonly closestRef?: number;
+  readonly clarity?: number;
+  readonly gateOpen?: boolean;
 }
 
 export interface ClosestSpeakerFocusOptions {
@@ -656,21 +661,30 @@ export class ClosestSpeakerFocusGate {
     const clarity = features?.clarityScore ?? 0;
     const focusScore = 0.55 * (0.55 * snrNorm + 0.45 * relNorm) + 0.45 * clarity;
 
+    const withTelemetry = (result: SpeakerGateResult): SpeakerGateResult => ({
+      ...result,
+      rms,
+      noiseFloor: this.noiseFloorRms,
+      closestRef: this.closestSpeakerRms,
+      clarity,
+      gateOpen: this.gateOpen,
+    });
+
     // Mode 1: Enrolled voiceprint lock (with clarity/SNR pre-check and target-only gain).
     if (this.mode === 'voiceprint' && this.voiceprint) {
       if (!features) {
         this.updateNoiseFloor(rms, 0, isModelSpeaking);
         const inHoldover = this.lastAcceptedAt > 0 && nowMs - this.lastAcceptedAt <= HOLDOVER_MS;
-        return {
+        return withTelemetry({
           decision: 'silence',
           score: this.smoothedScore,
           allowAudio: inHoldover,
           recommendedGain: inHoldover ? this.outputGain : 1,
-        };
+        });
       }
       this.updateNoiseFloor(features.rms, features.clarityScore, isModelSpeaking);
       if (features.clarityScore < th.openClarity * 0.85 || snr < th.openSnr * 0.85) {
-        return this.rejectWithGrace(nowMs, focusScore);
+        return withTelemetry(this.rejectWithGrace(nowMs, focusScore));
       }
 
       const instant = scoreFeatures(features, this.voiceprint);
@@ -682,15 +696,17 @@ export class ClosestSpeakerFocusGate {
       if (this.smoothedScore >= VOICE_LOCK_THRESHOLDS[this.sensitivity]) {
         this.lastAcceptedAt = nowMs;
         this.rejectStreak = 0;
-        this.updateClosestRms(features.rms);
-        return {
+        if (!isModelSpeaking) {
+          this.updateClosestRms(features.rms);
+        }
+        return withTelemetry({
           decision: 'match',
           score: this.smoothedScore,
           allowAudio: true,
           recommendedGain: this.outputGain,
-        };
+        });
       }
-      return this.rejectWithGrace(nowMs, this.smoothedScore);
+      return withTelemetry(this.rejectWithGrace(nowMs, this.smoothedScore));
     }
 
     // Mode 2: Automatic Closest & Clearest Speaker Focus with asymmetric attack/sustain hysteresis.
@@ -704,36 +720,46 @@ export class ClosestSpeakerFocusGate {
         this.lastAcceptedAt = nowMs;
         this.rejectStreak = 0;
         this.smoothedScore = focusScore;
-        // Only adapt reference on genuinely clear speech so a mid-sentence clap cannot inflate it.
-        if (features && features.clarityScore >= th.openClarity) {
+        // Echo guard: never raise closestSpeakerRms while Dory's own speaker may be bleeding into the mic.
+        if (!isModelSpeaking && features && features.clarityScore >= th.openClarity) {
           this.updateClosestRms(features.rms);
         }
-        return {
+        return withTelemetry({
           decision: 'match',
           score: focusScore,
           allowAudio: true,
           recommendedGain: this.outputGain,
-        };
+        });
       }
 
       this.updateNoiseFloor(rms, clarity, isModelSpeaking);
       const inHoldover = this.lastAcceptedAt > 0 && nowMs - this.lastAcceptedAt <= HOLDOVER_MS;
       if (inHoldover) {
-        return {
+        return withTelemetry({
           decision: 'silence',
           score: this.smoothedScore,
           allowAudio: true,
           recommendedGain: this.outputGain,
-        };
+        });
       }
       this.gateOpen = false;
-      return { decision: 'silence', score: this.smoothedScore, allowAudio: false, recommendedGain: 1 };
+      return withTelemetry({
+        decision: 'silence',
+        score: this.smoothedScore,
+        allowAudio: false,
+        recommendedGain: 1,
+      });
     }
 
     // CLOSED — strict onset check to pick only the closest, clearest speaker.
     if (!features) {
       this.updateNoiseFloor(rms, 0, isModelSpeaking);
-      return { decision: 'silence', score: this.smoothedScore, allowAudio: false, recommendedGain: 1 };
+      return withTelemetry({
+        decision: 'silence',
+        score: this.smoothedScore,
+        allowAudio: false,
+        recommendedGain: 1,
+      });
     }
 
     this.updateNoiseFloor(features.rms, features.clarityScore, isModelSpeaking);
@@ -750,23 +776,26 @@ export class ClosestSpeakerFocusGate {
       this.lastAcceptedAt = nowMs;
       this.rejectStreak = 0;
       this.smoothedScore = focusScore;
-      this.updateClosestRms(features.rms);
-      return {
+      // Echo guard: only update closest reference when Dory is not speaking.
+      if (!isModelSpeaking) {
+        this.updateClosestRms(features.rms);
+      }
+      return withTelemetry({
         decision: 'match',
         score: focusScore,
         allowAudio: true,
         recommendedGain: this.outputGain,
-      };
+      });
     }
 
     this.rejectStreak += 1;
     this.smoothedScore = focusScore;
-    return {
+    return withTelemetry({
       decision: 'rejected',
       score: focusScore,
       allowAudio: false,
       recommendedGain: 1,
-    };
+    });
   }
 
   private rejectWithGrace(nowMs: number, score: number): SpeakerGateResult {

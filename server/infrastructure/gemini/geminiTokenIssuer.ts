@@ -9,7 +9,7 @@ import {
 import type { LiveTokenIssuer } from '../../application/ports.ts';
 import { CURRICULUM_SUBJECTS } from '../../domain/curriculum.ts';
 import { TokenIssuerError } from '../../domain/errors.ts';
-import type { LiveTokenRequest } from '../../domain/liveSession.ts';
+import type { LiveEnabledTools, LiveTokenRequest } from '../../domain/liveSession.ts';
 
 export const DORY_TOOL_DECLARATIONS: FunctionDeclaration[] = [
   {
@@ -177,6 +177,34 @@ export const DORY_TOOL_DECLARATIONS: FunctionDeclaration[] = [
   },
 ];
 
+const GOOGLE_TOOL_NAMES = new Set([
+  'get_unread_emails',
+  'get_calendar_events',
+  'get_youtube_analytics',
+]);
+const SOCIAL_TOOL_NAMES = new Set([
+  'social_list_posts',
+  'social_create_post',
+  'social_like_post',
+]);
+
+/** Filters optional tool declarations so Gemini Live processes only connected integrations. */
+export function selectToolDeclarations(enabledTools?: LiveEnabledTools): FunctionDeclaration[] {
+  if (!enabledTools) {
+    return DORY_TOOL_DECLARATIONS;
+  }
+  return DORY_TOOL_DECLARATIONS.filter((tool) => {
+    const name = tool.name ?? '';
+    if (!enabledTools.google && GOOGLE_TOOL_NAMES.has(name)) {
+      return false;
+    }
+    if (!enabledTools.social && SOCIAL_TOOL_NAMES.has(name)) {
+      return false;
+    }
+    return true;
+  });
+}
+
 /**
  * Driven adapter: mints Gemini Live ephemeral tokens whose session config
  * (persona, voice, language, and read-only Google tool declarations) is locked server-side.
@@ -205,10 +233,10 @@ export function createGeminiTokenIssuer(apiKey: string): LiveTokenIssuer {
                   startOfSpeechSensitivity: StartSensitivity.START_SENSITIVITY_HIGH,
                   endOfSpeechSensitivity: EndSensitivity.END_SENSITIVITY_LOW,
                   prefixPaddingMs: 140,
-                  silenceDurationMs: 900,
+                  silenceDurationMs: 680,
                 },
               },
-              tools: [{ functionDeclarations: DORY_TOOL_DECLARATIONS }],
+              tools: [{ functionDeclarations: selectToolDeclarations(request.enabledTools) }],
             },
           },
         },

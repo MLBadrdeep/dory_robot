@@ -637,6 +637,48 @@ body {
 }
 .media-ext-link:hover { text-decoration: underline; }
 
+.lock-status--think {
+  background: rgba(224, 242, 254, 0.96);
+  border-color: var(--dory-blue);
+  color: var(--dory-blue-dark);
+  animation: doryThinkPulse 1.15s ease-in-out infinite;
+}
+
+@keyframes doryThinkPulse {
+  0%, 100% { transform: translateX(-50%) scale(1); }
+  50% { transform: translateX(-50%) scale(1.04); }
+}
+
+.debug-hud {
+  position: fixed;
+  right: 14px;
+  bottom: 92px;
+  z-index: 6;
+  direction: ltr;
+  text-align: left;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  line-height: 1.45;
+  color: #e2e8f0;
+  background: rgba(15, 23, 42, 0.84);
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  border-radius: 12px;
+  padding: 8px 10px;
+  min-width: 196px;
+  pointer-events: none;
+  backdrop-filter: blur(6px);
+}
+.debug-hud-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}
+.debug-hud-label { color: #94a3b8; }
+.debug-hud-val { font-weight: 700; color: #f8fafc; }
+.debug-hud-val--open { color: #4ade80; }
+.debug-hud-val--closed { color: #fbbf24; }
+.debug-hud-val--rej { color: #f87171; }
+
 /* ---------- Responsive (mobile / narrow screens) ---------- */
 @media (max-width: 720px) {
   .top-bar {

@@ -18,6 +18,11 @@ export interface LiveSessionPolicy {
 }
 
 /** Everything the token issuer needs to lock a session to the assistant. */
+export interface LiveEnabledTools {
+  readonly google: boolean;
+  readonly social: boolean;
+}
+
 export interface LiveTokenRequest {
   readonly model: string;
   readonly apiVersion: LiveApiVersion;
@@ -27,4 +32,5 @@ export interface LiveTokenRequest {
   readonly systemInstruction: string;
   readonly voiceName: string;
   readonly languageCode: string;
+  readonly enabledTools?: LiveEnabledTools;
 }

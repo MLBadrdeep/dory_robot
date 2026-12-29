@@ -233,4 +233,31 @@ describe('ClosestSpeakerFocusGate', () => {
     expect(gate.evaluate(silence, SR, 1280)).toMatchObject({ decision: 'silence', allowAudio: true });
     expect(gate.evaluate(silence, SR, 1420)).toMatchObject({ decision: 'silence', allowAudio: false });
   });
+
+  it('does not let loud speaker echo while model is speaking inflate closestRef', () => {
+    const gate = new ClosestSpeakerFocusGate({ mode: 'closest', sensitivity: 'balanced' });
+    const silence = new Float32Array(512);
+
+    // Establish normal child speaking volume (~0.10 amplitude).
+    const normalChild = synthVoiceFrame(SR, 290, childHarmonics, 0.10, 0, 512);
+    const initial = gate.evaluate(normalChild, SR, 1000);
+    expect(initial.allowAudio).toBe(true);
+    const refBefore = initial.closestRef ?? 0;
+
+    // Close gate after silence.
+    expect(gate.evaluate(silence, SR, 1600).allowAudio).toBe(false);
+
+    // Loud speaker echo arrives while Dory is speaking.
+    const loudEcho = synthVoiceFrame(SR, 240, childHarmonics, 0.55, 0, 512);
+    const duringModel = gate.evaluate(loudEcho, SR, 1632, { isModelSpeaking: true });
+    expect(duringModel.closestRef).toBeCloseTo(refBefore, 4);
+
+    // Close gate again, then child replies at normal volume -> must still be heard immediately!
+    expect(gate.evaluate(silence, SR, 2200).allowAudio).toBe(false);
+    const childReply = synthVoiceFrame(SR, 290, childHarmonics, 0.10, 1024, 512);
+    expect(gate.evaluate(childReply, SR, 2232)).toMatchObject({
+      decision: 'match',
+      allowAudio: true,
+    });
+  });
 });

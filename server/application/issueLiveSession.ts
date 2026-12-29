@@ -15,6 +15,8 @@ export interface IssueLiveSessionDeps {
   readonly clock: Clock;
   readonly assistant: AssistantProfile;
   readonly policy: LiveSessionPolicy;
+  readonly googleConnected?: boolean;
+  readonly defaultSocialConnected?: boolean;
 }
 
 /** Builds the token request that locks a session to the assistant's persona, voice, grade, mode and device profile. */
@@ -60,7 +62,7 @@ export function createIssueLiveSession(
   socialConnected?: SocialConnectionSummary,
 ) => Promise<LiveSessionGrant> {
   return async (grade = null, mode = null, profile, socialConnected) => {
-    const request = buildLiveTokenRequest(
+    const baseRequest = buildLiveTokenRequest(
       deps.assistant,
       deps.policy,
       deps.clock(),
@@ -69,6 +71,19 @@ export function createIssueLiveSession(
       profile,
       socialConnected,
     );
+    const shouldFilterTools =
+      deps.googleConnected !== undefined || deps.defaultSocialConnected !== undefined;
+    const request: LiveTokenRequest = shouldFilterTools
+      ? {
+          ...baseRequest,
+          enabledTools: {
+            google: Boolean(deps.googleConnected),
+            social: Boolean(
+              deps.defaultSocialConnected || socialConnected?.facebook || socialConnected?.instagram,
+            ),
+          },
+        }
+      : baseRequest;
     const token = await deps.issuer.issue(request);
     return {
       token,

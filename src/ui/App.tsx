@@ -151,6 +151,9 @@ function VoiceStudio({ deps, profile }: VoiceStudioProps) {
   const [profileOpen, setProfileOpen] = useState(false);
   const [socialOpen, setSocialOpen] = useState(false);
   const [activeMedia, setActiveMedia] = useState<PlayableMedia | null>(null);
+  const [debugEnabled] = useState(
+    () => new URLSearchParams(globalThis.location?.search ?? '').get('debug') === '1',
+  );
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const handleSaveProfileFromVoice = (patch: Readonly<Record<string, unknown>>): ChildProfile => {
@@ -173,6 +176,8 @@ function VoiceStudio({ deps, profile }: VoiceStudioProps) {
     activeTools,
     voiceLockState,
     enrollmentProgress,
+    thinking,
+    debugStats,
     connect,
     disconnect,
     toggleMute,
@@ -212,6 +217,7 @@ function VoiceStudio({ deps, profile }: VoiceStudioProps) {
         );
       },
     },
+    debugEnabled,
   );
   const active = isSessionActive(status);
   const socialSummary = toSocialSummary(socialConfig);
@@ -410,6 +416,57 @@ function VoiceStudio({ deps, profile }: VoiceStudioProps) {
             ? '🎯 صوت بعيد أو غير واضح — دوري بتركّز مع الأقرب والأوضح'
             : `🔒 صوت مختلف — دوري بتسمع ${childProfile.name || 'صاحب الجهاز'} بس`}
         </div>
+      ) : active && status === 'listening' && !muted && thinking && activeTools.length === 0 ? (
+        <div className="pill lock-status lock-status--think" role="status" aria-live="polite">
+          💭 {profile.name} بتفكر…
+        </div>
+      ) : null}
+
+      {debugEnabled && active && debugStats ? (
+        <aside className="debug-hud" aria-label="Voice diagnostics">
+          <div className="debug-hud-row">
+            <span className="debug-hud-label">Gate</span>
+            <span
+              className={`debug-hud-val ${
+                debugStats.gateState === 'open'
+                  ? 'debug-hud-val--open'
+                  : debugStats.gateState === 'rejected'
+                    ? 'debug-hud-val--rej'
+                    : 'debug-hud-val--closed'
+              }`}
+            >
+              {debugStats.gateState}
+            </span>
+          </div>
+          <div className="debug-hud-row">
+            <span className="debug-hud-label">RMS / Noise</span>
+            <span className="debug-hud-val">
+              {debugStats.rms.toFixed(4)} / {debugStats.noiseFloor.toFixed(4)}
+            </span>
+          </div>
+          <div className="debug-hud-row">
+            <span className="debug-hud-label">Ref / Clarity</span>
+            <span className="debug-hud-val">
+              {debugStats.closestRef.toFixed(4)} / {debugStats.clarity.toFixed(2)}
+            </span>
+          </div>
+          <div className="debug-hud-row">
+            <span className="debug-hud-label">Gain</span>
+            <span className="debug-hud-val">{debugStats.gain.toFixed(2)}x</span>
+          </div>
+          <div className="debug-hud-row">
+            <span className="debug-hud-label">Connect</span>
+            <span className="debug-hud-val">
+              {debugStats.connectMs !== null ? `${Math.round(debugStats.connectMs)}ms` : '—'}
+            </span>
+          </div>
+          <div className="debug-hud-row">
+            <span className="debug-hud-label">Reply</span>
+            <span className="debug-hud-val">
+              {debugStats.lastResponseMs !== null ? `${Math.round(debugStats.lastResponseMs)}ms` : '—'}
+            </span>
+          </div>
+        </aside>
       ) : null}
 
       <div className="pill mode-switch" role="group" aria-label="وضع المحادثة">

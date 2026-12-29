@@ -64,6 +64,11 @@ export function createDoryApp(config: ServerConfig): { app: Hono; client: WebCli
       clock,
       assistant: config.assistant,
       policy: config.live,
+      googleConnected: Boolean(config.google.refreshToken),
+      defaultSocialConnected: Boolean(
+        (config.social.facebookPageId && config.social.facebookAccessToken) ||
+          (config.social.instagramUserId && config.social.instagramAccessToken),
+      ),
     }),
     runTool: createRunTool({
       gmail: createGmailAdapter(getGoogleAuth),

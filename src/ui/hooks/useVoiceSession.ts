@@ -53,6 +53,17 @@ export interface VoiceLockOptions {
   readonly onVoiceprintEnrolled: (profile: VoiceprintProfile) => void;
 }
 
+export interface VoiceDebugStats {
+  readonly rms: number;
+  readonly noiseFloor: number;
+  readonly closestRef: number;
+  readonly clarity: number;
+  readonly gain: number;
+  readonly gateState: 'open' | 'closed' | 'rejected' | 'off';
+  readonly lastResponseMs: number | null;
+  readonly connectMs: number | null;
+}
+
 export interface VoiceSessionState {
   readonly status: SessionStatus;
   readonly muted: boolean;
@@ -60,6 +71,8 @@ export interface VoiceSessionState {
   readonly activeTools: readonly string[];
   readonly voiceLockState: VoiceLockUiState;
   readonly enrollmentProgress: number;
+  readonly thinking: boolean;
+  readonly debugStats: VoiceDebugStats | null;
   readonly connect: () => Promise<void>;
   readonly disconnect: () => Promise<void>;
   readonly toggleMute: () => void;
@@ -94,6 +107,7 @@ export function useVoiceSession(
   onStopMedia?: () => void,
   voicePitchFactor = VOICE_STYLE_PRESETS.child.factor,
   voiceLock?: VoiceLockOptions,
+  debugEnabled = false,
 ): VoiceSessionState {
   const [status, setStatus] = useState<SessionStatus>('idle');
   const [muted, setMuted] = useState(false);
@@ -101,6 +115,8 @@ export function useVoiceSession(
   const [activeTools, setActiveTools] = useState<readonly string[]>([]);
   const [voiceLockState, setVoiceLockState] = useState<VoiceLockUiState>('off');
   const [enrollmentProgress, setEnrollmentProgress] = useState(0);
+  const [thinking, setThinking] = useState(false);
+  const [debugStats, setDebugStats] = useState<VoiceDebugStats | null>(null);
 
   const statusRef = useRef<SessionStatus>('idle');
   const mutedRef = useRef(false);
@@ -119,6 +135,13 @@ export function useVoiceSession(
   const preRollRef = useRef<{ base64: string; samples: Float32Array }[]>([]);
   const gateWasOpenRef = useRef(false);
   const rejectedSinceRef = useRef<number | null>(null);
+  const thinkingRef = useRef(false);
+  const speechEndAtRef = useRef<number | null>(null);
+  const connectStartedAtRef = useRef<number | null>(null);
+  const connectMsRef = useRef<number | null>(null);
+  const lastResponseMsRef = useRef<number | null>(null);
+  const debugEnabledRef = useRef(debugEnabled);
+  const lastDebugEmitAtRef = useRef(0);
   const wakeLockRef = useRef<WakeLockSentinel | null>(null);
   const connectionRef = useRef<LiveConnection | null>(null);
   const inputRef = useRef<AudioInput | null>(null);
@@ -270,6 +293,13 @@ export function useVoiceSession(
     preRollRef.current = [];
     gateWasOpenRef.current = false;
     rejectedSinceRef.current = null;
+    thinkingRef.current = false;
+    speechEndAtRef.current = null;
+    connectStartedAtRef.current = null;
+    connectMsRef.current = null;
+    lastResponseMsRef.current = null;
+    setThinking(false);
+    setDebugStats(null);
     setEnrollmentProgress(0);
     setLockUi(
       voiceLockRef.current?.enabled
@@ -412,6 +442,13 @@ export function useVoiceSession(
     manualDisconnectRef.current = false;
     silenceNudgesRef.current = 0;
     lastActivityAtRef.current = Date.now();
+    connectStartedAtRef.current = Date.now();
+    connectMsRef.current = null;
+    lastResponseMsRef.current = null;
+    speechEndAtRef.current = null;
+    thinkingRef.current = false;
+    setThinking(false);
+    setDebugStats(null);
     setError(null);
     mutedRef.current = false;
     setMuted(false);
@@ -509,9 +546,33 @@ export function useVoiceSession(
                 { isModelSpeaking: statusRef.current === 'speaking' },
               );
               const gain = verdict.recommendedGain ?? 1;
+              if (debugEnabledRef.current && nowMs - lastDebugEmitAtRef.current >= 250) {
+                lastDebugEmitAtRef.current = nowMs;
+                setDebugStats({
+                  rms: verdict.rms ?? rms,
+                  noiseFloor: verdict.noiseFloor ?? 0,
+                  closestRef: verdict.closestRef ?? 0,
+                  clarity: verdict.clarity ?? 0,
+                  gain,
+                  gateState: verdict.allowAudio
+                    ? 'open'
+                    : verdict.decision === 'rejected'
+                      ? 'rejected'
+                      : 'closed',
+                  lastResponseMs: lastResponseMsRef.current,
+                  connectMs: connectMsRef.current,
+                });
+              }
 
               if (!verdict.allowAudio) {
-                gateWasOpenRef.current = false;
+                if (gateWasOpenRef.current) {
+                  gateWasOpenRef.current = false;
+                  speechEndAtRef.current = nowMs;
+                  if (!thinkingRef.current && statusRef.current === 'listening') {
+                    thinkingRef.current = true;
+                    setThinking(true);
+                  }
+                }
                 // Keep a 2-frame (64 ms) pre-roll so opening consonants are never clipped when speech starts.
                 preRollRef.current.push({ base64, samples });
                 if (preRollRef.current.length > 2) {
@@ -544,16 +605,23 @@ export function useVoiceSession(
               }
 
               rejectedSinceRef.current = null;
-              if (!gateWasOpenRef.current && preRollRef.current.length > 0) {
-                const queued = preRollRef.current;
-                preRollRef.current = [];
-                for (const item of queued) {
-                  const payload =
-                    gain > 1.05 ? encodeGainedPcmBase64(item.samples, gain) : item.base64;
-                  try {
-                    active.sendAudio(payload, profile.audio.inputSampleRate);
-                  } catch {
-                    // Socket may already be closing.
+              if (!gateWasOpenRef.current) {
+                speechEndAtRef.current = null;
+                if (thinkingRef.current) {
+                  thinkingRef.current = false;
+                  setThinking(false);
+                }
+                if (preRollRef.current.length > 0) {
+                  const queued = preRollRef.current;
+                  preRollRef.current = [];
+                  for (const item of queued) {
+                    const payload =
+                      gain > 1.05 ? encodeGainedPcmBase64(item.samples, gain) : item.base64;
+                    try {
+                      active.sendAudio(payload, profile.audio.inputSampleRate);
+                    } catch {
+                      // Socket may already be closing.
+                    }
                   }
                 }
               }
@@ -608,13 +676,26 @@ export function useVoiceSession(
       const connection = await deps.connector.connect(grant, {
         onOpen: () => {
           if (!manualDisconnectRef.current) {
-            lastActivityAtRef.current = Date.now();
+            const now = Date.now();
+            if (connectStartedAtRef.current !== null) {
+              connectMsRef.current = now - connectStartedAtRef.current;
+            }
+            lastActivityAtRef.current = now;
             updateStatus('listening');
           }
         },
         onAudio: (base64) => {
           if (!manualDisconnectRef.current) {
-            lastActivityAtRef.current = Date.now();
+            const now = Date.now();
+            if (speechEndAtRef.current !== null) {
+              lastResponseMsRef.current = now - speechEndAtRef.current;
+              speechEndAtRef.current = null;
+            }
+            if (thinkingRef.current) {
+              thinkingRef.current = false;
+              setThinking(false);
+            }
+            lastActivityAtRef.current = now;
             output.enqueueBase64Pcm(base64);
           }
         },
@@ -626,6 +707,11 @@ export function useVoiceSession(
         },
         onInterrupted: () => {
           lastActivityAtRef.current = Date.now();
+          speechEndAtRef.current = null;
+          if (thinkingRef.current) {
+            thinkingRef.current = false;
+            setThinking(false);
+          }
           output.interrupt();
         },
         onError: (message) => {
@@ -663,6 +749,9 @@ export function useVoiceSession(
       const flushed = flushPendingContext(connection);
       if (flushed === 0 && !manualDisconnectRef.current) {
         try {
+          speechEndAtRef.current = Date.now();
+          thinkingRef.current = true;
+          setThinking(true);
           connection.sendText(buildOpeningPrompt(modeRef.current, grade, childProfileRef.current));
         } catch {
           // Socket may already be closing.
@@ -758,6 +847,8 @@ export function useVoiceSession(
     activeTools,
     voiceLockState,
     enrollmentProgress,
+    thinking,
+    debugStats,
     connect,
     disconnect,
     toggleMute,
