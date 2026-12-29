@@ -26,6 +26,7 @@ import {
   SPEECH_RMS_THRESHOLD,
 } from '../../domain/initiative.ts';
 import { isSessionActive, type SessionStatus } from '../../domain/sessionStatus.ts';
+import { VOICE_STYLE_PRESETS } from '../../domain/voicePitch.ts';
 
 export interface VoiceSessionState {
   readonly status: SessionStatus;
@@ -64,6 +65,7 @@ export function useVoiceSession(
   mediaPlaying = false,
   onPlayMedia?: (media: PlayableMedia) => void,
   onStopMedia?: () => void,
+  voicePitchFactor = VOICE_STYLE_PRESETS.child.factor,
 ): VoiceSessionState {
   const [status, setStatus] = useState<SessionStatus>('idle');
   const [muted, setMuted] = useState(false);
@@ -79,6 +81,7 @@ export function useVoiceSession(
   const mediaPlayingRef = useRef(mediaPlaying);
   const onPlayMediaRef = useRef(onPlayMedia);
   const onStopMediaRef = useRef(onStopMedia);
+  const voicePitchFactorRef = useRef(voicePitchFactor);
   const connectionRef = useRef<LiveConnection | null>(null);
   const inputRef = useRef<AudioInput | null>(null);
   const outputRef = useRef<AudioOutput | null>(null);
@@ -118,6 +121,11 @@ export function useVoiceSession(
   useEffect(() => {
     onStopMediaRef.current = onStopMedia;
   }, [onStopMedia]);
+
+  useEffect(() => {
+    voicePitchFactorRef.current = voicePitchFactor;
+    outputRef.current?.setPitchFactor?.(voicePitchFactor);
+  }, [voicePitchFactor]);
 
   const updateStatus = useCallback((next: SessionStatus) => {
     statusRef.current = next;
@@ -294,6 +302,7 @@ export function useVoiceSession(
       updateStatus(playing ? 'speaking' : 'listening');
     });
     outputRef.current = output;
+    output.setPitchFactor?.(voicePitchFactorRef.current);
     const resumed = output.resume();
 
     try {

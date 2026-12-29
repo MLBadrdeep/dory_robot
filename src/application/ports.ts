@@ -83,6 +83,7 @@ export interface AudioOutput {
   enqueueBase64Pcm(base64: string): void;
   interrupt(): void;
   getOutputLevel(): number;
+  setPitchFactor?(factor: number): void;
   close(): Promise<void>;
 }
 

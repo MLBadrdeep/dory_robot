@@ -28,6 +28,12 @@ import {
 } from '../domain/deviceProfile.ts';
 import { buildModeSwitchPrompt } from '../domain/initiative.ts';
 import { isSessionActive } from '../domain/sessionStatus.ts';
+import {
+  DEFAULT_VOICE_STYLE,
+  VOICE_STYLE_PRESETS,
+  VOICE_STYLES,
+  type VoiceStyle,
+} from '../domain/voicePitch.ts';
 import { useAssistantProfile } from './hooks/useAssistantProfile.ts';
 import { useVoiceSession } from './hooks/useVoiceSession.ts';
 import { NeuroExperiencePlayer } from './motion/NeuroExperiencePlayer.tsx';
@@ -38,7 +44,15 @@ export interface AppProps {
 
 const GRADE_STORAGE_KEY = 'dory.grade';
 const MODE_STORAGE_KEY = 'dory.mode';
+const VOICE_STYLE_STORAGE_KEY = 'dory.voiceStyle';
 const UPLOAD_ACCEPT = UPLOAD_MIME_TYPES.join(',');
+
+function readStoredVoiceStyle(): VoiceStyle {
+  const stored = globalThis.localStorage?.getItem(VOICE_STYLE_STORAGE_KEY);
+  return stored && (VOICE_STYLES as readonly string[]).includes(stored)
+    ? (stored as VoiceStyle)
+    : DEFAULT_VOICE_STYLE;
+}
 
 const MODE_LABELS: Readonly<Record<ConversationMode, string>> = {
   friend: '✨ صحاب وهزار',
@@ -102,6 +116,7 @@ interface VoiceStudioProps {
 function VoiceStudio({ deps, profile }: VoiceStudioProps) {
   const [grade, setGrade] = useState<CurriculumGrade>(readStoredGrade);
   const [mode, setMode] = useState<ConversationMode>(readStoredMode);
+  const [voiceStyle, setVoiceStyle] = useState<VoiceStyle>(readStoredVoiceStyle);
   const [childProfile, setChildProfile] = useState<ChildProfile>(() => loadChildProfile(readStoredGrade()));
   const [socialConfig, setSocialConfig] = useState<StoredSocialConfig>(() => loadSocialConfig());
   const [uploading, setUploading] = useState(false);
@@ -154,6 +169,7 @@ function VoiceStudio({ deps, profile }: VoiceStudioProps) {
       setActiveMedia(null);
       setNotice('⏹️ تم إيقاف التشغيل.');
     },
+    VOICE_STYLE_PRESETS[voiceStyle].factor,
   );
   const active = isSessionActive(status);
   const socialSummary = toSocialSummary(socialConfig);
@@ -172,6 +188,10 @@ function VoiceStudio({ deps, profile }: VoiceStudioProps) {
   useEffect(() => {
     globalThis.localStorage?.setItem(MODE_STORAGE_KEY, mode);
   }, [mode]);
+
+  useEffect(() => {
+    globalThis.localStorage?.setItem(VOICE_STYLE_STORAGE_KEY, voiceStyle);
+  }, [voiceStyle]);
 
   useEffect(() => {
     saveChildProfile(childProfile);
@@ -385,7 +405,9 @@ function VoiceStudio({ deps, profile }: VoiceStudioProps) {
       {profileOpen ? (
         <ProfilePanel
           profile={childProfile}
+          voiceStyle={voiceStyle}
           assistantName={profile.name}
+          onVoiceStyleChange={setVoiceStyle}
           onSave={(next) => {
             setChildProfile(next);
             if (next.grade) {
@@ -495,14 +517,24 @@ function MediaPlayerCard({ media, onSwitch, onClose }: MediaPlayerCardProps) {
 
 interface ProfilePanelProps {
   readonly profile: ChildProfile;
+  readonly voiceStyle: VoiceStyle;
   readonly assistantName: string;
+  readonly onVoiceStyleChange: (next: VoiceStyle) => void;
   readonly onSave: (next: ChildProfile) => void;
   readonly onReset: () => void;
   readonly onClose: () => void;
 }
 
 /** Per-device child profile panel: Dory remembers these across every call on this device. */
-function ProfilePanel({ profile, assistantName, onSave, onReset, onClose }: ProfilePanelProps) {
+function ProfilePanel({
+  profile,
+  voiceStyle,
+  assistantName,
+  onVoiceStyleChange,
+  onSave,
+  onReset,
+  onClose,
+}: ProfilePanelProps) {
   const [name, setName] = useState(profile.name);
   const [gender, setGender] = useState<ChildGender | ''>(profile.gender ?? '');
   const [grade, setGrade] = useState<CurriculumGrade | ''>(profile.grade ?? '');
@@ -613,6 +645,20 @@ function ProfilePanel({ profile, assistantName, onSave, onReset, onClose }: Prof
             placeholder="مثال: يوسف ومريم"
             onChange={(event) => setFriends(event.target.value)}
           />
+        </label>
+
+        <label>
+          نبرة صوت {assistantName}
+          <select
+            value={voiceStyle}
+            onChange={(event) => onVoiceStyleChange(event.target.value as VoiceStyle)}
+          >
+            {VOICE_STYLES.map((style) => (
+              <option key={style} value={style}>
+                {VOICE_STYLE_PRESETS[style].label}
+              </option>
+            ))}
+          </select>
         </label>
 
         <div className="teacher-actions">
