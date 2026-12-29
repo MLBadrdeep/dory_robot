@@ -15,6 +15,10 @@ import {
   type CurriculumLanguage,
   type CurriculumSubject,
 } from '../../shared/apiContract.ts';
+import {
+  buildGradeInstruction,
+  buildModeInstruction,
+} from '../../shared/doryScenario.ts';
 
 export {
   CONVERSATION_MODES,
@@ -73,32 +77,10 @@ export function buildCurriculumFilter(grade: CurriculumGrade, subject?: Curricul
 }
 
 /** One sentence appended to the locked system instruction so the session fits the student. */
-export function gradeInstruction(grade: CurriculumGrade): string {
-  const ageNote =
-    grade <= 2
-      ? 'لو في أولى أو تانية ابتدائي خلي كلامك وشرحك قصير وبسيط جداً على قد سنه.'
-      : 'اضبطي عمق الشرح على قد سنه.';
-  return (
-    `الطفل اللي بتكلميه (ولد أو بنت) في ${CURRICULUM_GRADE_LABELS[grade]} (المنهج المصري، عربي وإنجليزي). ` +
-    `${ageNote} حددي من صوته وكلامه هو ولد ولا بنت وكلميه بالصيغة المناسبة لسنه ونوعه، ولما يسأل في المنهج (عربي أو إنجليزي) استخدمي أداة search_curriculum بالصف ${grade}.`
-  );
-}
+export const gradeInstruction = buildGradeInstruction;
 
 /** One short instruction describing which intertwined mode the session begins in. */
-export function modeInstruction(mode: ConversationMode): string {
-  if (mode === 'learning') {
-    return (
-      'ابدئي الجلسة في وضع المذاكرة (Learning Mode): كوني مُعلّمة ذكية ومرحة، ارجعي لكتاب الوزارة بأداة search_curriculum، ' +
-      'وبدّلي بسلاسة بين اللهجة المصرية والإنجليزي البسيط لما الطفل يتكلم أو يذاكر بالإنجليزي، ' +
-      'اشرحي بأمثلة مضحكة وقريبة من حياة الطفل، واختبري الفهم بتحدي صغير أو سؤال متابعة واحد مع الحفاظ على خفة دمك وحضورك.'
-    );
-  }
-  return (
-    'ابدئي الجلسة في وضع الصداقة (Friend Mode): كوني صديقة مرحة وفضولية واجتماعية، افتحي كلام وهزار بريء واسألي عن يومه أو ألعابه أو أفكاره، ' +
-    'وبدّلي بسلاسة بين اللهجة المصرية والإنجليزي البسيط لو الطفل اتكلم أو ذاكر بالإنجليزي. ' +
-    'ولو الكلام جه ناحية المذاكرة أو الواجب اتحولي بسلاسة لوضع المذاكرة من غير ما تفقدي خفة دمك.'
-  );
-}
+export const modeInstruction = buildModeInstruction;
 
 const OFFICIAL_GRADE_NAMES: Readonly<Record<string, CurriculumGrade>> = {
   'الصف الأول الابتدائي': 1,

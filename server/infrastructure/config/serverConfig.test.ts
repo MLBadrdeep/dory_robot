@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { parseEnv } from 'node:util';
 import { describe, expect, it } from 'vitest';
+import { DORY_SCENARIO } from '../../../shared/doryScenario.ts';
 import { ConfigError } from '../../domain/errors.ts';
 import { loadServerConfig, type EnvSource } from './serverConfig.ts';
 
@@ -40,8 +41,8 @@ const VALID_ENV: EnvSource = {
   ADMIN_UPLOAD_PASSCODE: 'test-passcode-123456',
 };
 
-// GOOGLE_OAUTH_REFRESH_TOKEN and CURRICULUM_FILE_SEARCH_STORE are optional until set up.
-const REQUIRED_KEY_COUNT = Object.keys(VALID_ENV).length - 2;
+// GOOGLE_OAUTH_REFRESH_TOKEN, CURRICULUM_FILE_SEARCH_STORE and ASSISTANT_PERSONA are optional.
+const REQUIRED_KEY_COUNT = Object.keys(VALID_ENV).length - 3;
 
 function expectProblems(env: EnvSource): readonly string[] {
   try {
@@ -115,6 +116,17 @@ describe('loadServerConfig', () => {
     expect(
       expectProblems({ ...VALID_ENV, ADMIN_UPLOAD_PASSCODE: 'your_admin_upload_passcode_here' }),
     ).toEqual(['ADMIN_UPLOAD_PASSCODE still has the placeholder value']);
+  });
+
+  it('defaults assistant persona to DORY_SCENARIO when ASSISTANT_PERSONA is omitted or blank', () => {
+    const withoutPersona = { ...VALID_ENV };
+    delete withoutPersona.ASSISTANT_PERSONA;
+
+    expect(loadServerConfig(withoutPersona).assistant.persona).toBe(DORY_SCENARIO);
+    expect(loadServerConfig({ ...VALID_ENV, ASSISTANT_PERSONA: '   ' }).assistant.persona).toBe(
+      DORY_SCENARIO,
+    );
+    expect(loadServerConfig(VALID_ENV).assistant.persona).toBe('إنتي دوري.\nاتكلمي مصري.');
   });
 
   it('allows GOOGLE_OAUTH_REFRESH_TOKEN to be omitted or blank before auth', () => {

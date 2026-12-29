@@ -1,4 +1,5 @@
 import type { AssistantProfile, AudioFormat } from '../../domain/assistant.ts';
+import { DORY_SCENARIO } from '../../../shared/doryScenario.ts';
 import { ConfigError } from '../../domain/errors.ts';
 import {
   LIVE_API_VERSIONS,
@@ -73,7 +74,8 @@ function isValidTimeZone(timeZone: string): boolean {
 
 /**
  * Reads and validates every setting from the environment. There are no
- * defaults in code: a missing or invalid value is reported, all at once.
+ * defaults in code except ASSISTANT_PERSONA, which defaults to DORY_SCENARIO
+ * from shared/doryScenario.ts when omitted or empty.
  */
 export function loadServerConfig(env: EnvSource): ServerConfig {
   const problems: string[] = [];
@@ -151,7 +153,7 @@ export function loadServerConfig(env: EnvSource): ServerConfig {
     assistant: {
       name: text('ASSISTANT_NAME'),
       tagline: text('ASSISTANT_TAGLINE'),
-      persona: text('ASSISTANT_PERSONA'),
+      persona: env.ASSISTANT_PERSONA?.trim() || DORY_SCENARIO,
       voiceName: text('ASSISTANT_VOICE'),
       languageCode: text('ASSISTANT_LANGUAGE_CODE'),
     },
