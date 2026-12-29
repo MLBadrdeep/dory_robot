@@ -9,8 +9,8 @@ import {
 /** Path and processor name of the AudioWorklet in /public (code contract, not config). */
 const WORKLET_URL = '/pcm-capture-worklet.js';
 const WORKLET_PROCESSOR = 'pcm-capture-processor';
-/** ~64 ms chunks at 16 kHz regardless of hardware sample rate (16 / 44.1 / 48 kHz). */
-const TARGET_FRAME_SAMPLES = 1024;
+/** 32 ms chunks at 16 kHz (within Gemini Live's recommended 20–40 ms latency window). */
+const TARGET_FRAME_SAMPLES = 512;
 
 export interface MicCaptureOptions {
   readonly sampleRate: number;
@@ -155,7 +155,7 @@ export class MicCapture implements AudioInput {
 
       if (!attachedWorklet) {
         // Fallback for mobile WebViews or older iOS Safari without AudioWorklet.
-        const processor = context.createScriptProcessor(1024, 1, 1);
+        const processor = context.createScriptProcessor(512, 1, 1);
         processor.onaudioprocess = (event: AudioProcessingEvent) => {
           const input = event.inputBuffer.getChannelData(0);
           handleRawSamples(new Float32Array(input));

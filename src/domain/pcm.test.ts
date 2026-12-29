@@ -4,6 +4,7 @@ import {
   computeRmsLevel,
   createSilenceBase64,
   downsampleFloat32,
+  encodeGainedPcmBase64,
   float32ToInt16Pcm,
   int16PcmToFloat32,
   int16ToBase64,
@@ -84,5 +85,20 @@ describe('PCM audio utilities', () => {
     const decoded = base64ToInt16(first);
     expect(decoded.length).toBe(1024);
     expect(decoded.every((s) => s === 0)).toBe(true);
+  });
+
+  it('boosts quiet PCM cleanly with soft-knee limiting and no integer overflow', () => {
+    const quiet = new Float32Array([0, 0.05, -0.05, 0.1]);
+    const boosted = int16PcmToFloat32(base64ToInt16(encodeGainedPcmBase64(quiet, 3)));
+    expect(computeRmsLevel(boosted)).toBeGreaterThan(computeRmsLevel(quiet) * 2.5);
+    expect(boosted[1]).toBeCloseTo(0.15, 2);
+
+    const hot = new Float32Array([0.6, -0.9, 1.0, -1.0]);
+    const limited = base64ToInt16(encodeGainedPcmBase64(hot, 4));
+    for (const s of limited) {
+      expect(s).toBeGreaterThanOrEqual(-32768);
+      expect(s).toBeLessThanOrEqual(32767);
+    }
+    expect(encodeGainedPcmBase64(new Float32Array(0), 2)).toBe('');
   });
 });

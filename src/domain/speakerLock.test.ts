@@ -160,98 +160,77 @@ describe('ClosestSpeakerFocusGate', () => {
 
   it('accepts a close clear speaker immediately on the first frame', () => {
     const gate = new ClosestSpeakerFocusGate({ mode: 'closest', sensitivity: 'balanced' });
-    const closeChild = synthVoiceFrame(SR, 290, childHarmonics, 0.22, 0, 1024);
+    const closeChild = synthVoiceFrame(SR, 290, childHarmonics, 0.22, 0, 512);
 
     const verdict = gate.evaluate(closeChild, SR, 1000);
     expect(verdict.decision).toBe('match');
     expect(verdict.allowAudio).toBe(true);
   });
 
-  it('rejects a distant quieter background speaker while the closest speaker is active', () => {
+  it('accepts a quiet close mic and recommends clean target-only gain boost', () => {
     const gate = new ClosestSpeakerFocusGate({ mode: 'closest', sensitivity: 'balanced' });
+    const quietClose = synthVoiceFrame(SR, 290, childHarmonics, 0.025, 0, 512);
 
-    for (let i = 0; i < 6; i += 1) {
-      const closeChild = synthVoiceFrame(SR, 290, childHarmonics, 0.24, i * 1024, 1024);
-      gate.evaluate(closeChild, SR, 1000 + i * 64);
-    }
-
-    const distantAdult1 = synthVoiceFrame(SR, 115, adultHarmonics, 0.05, 0, 1024);
-    const distantAdult2 = synthVoiceFrame(SR, 115, adultHarmonics, 0.05, 1024, 1024);
-
-    gate.evaluate(distantAdult1, SR, 1450);
-    const second = gate.evaluate(distantAdult2, SR, 1520);
-    expect(second.decision).toBe('rejected');
-    expect(second.allowAudio).toBe(false);
+    const verdict = gate.evaluate(quietClose, SR, 1000);
+    expect(verdict.decision).toBe('match');
+    expect(verdict.allowAudio).toBe(true);
+    expect(verdict.recommendedGain ?? 1).toBeGreaterThan(1.5);
   });
 
-  it('rejects high-RMS broadband noise without raising closest-speaker reference', () => {
+  it('keeps gate open for soft syllables and unvoiced low-voicing speech mid-sentence', () => {
+    const gate = new ClosestSpeakerFocusGate({ mode: 'closest', sensitivity: 'balanced' });
+    const closeChild = synthVoiceFrame(SR, 290, childHarmonics, 0.22, 0, 512);
+    expect(gate.evaluate(closeChild, SR, 1000).allowAudio).toBe(true);
+
+    // Mid-sentence consonant/soft breath: broadband unvoiced energy at moderate RMS.
+    const consonantBurst = synthWhiteNoise(0.05, 42, 512);
+    expect(gate.evaluate(consonantBurst, SR, 1032)).toMatchObject({
+      decision: 'match',
+      allowAudio: true,
+    });
+  });
+
+  it('rejects a distant quieter background speaker when the gate is closed', () => {
+    const gate = new ClosestSpeakerFocusGate({ mode: 'closest', sensitivity: 'balanced' });
+    const silence = new Float32Array(512);
+
+    for (let i = 0; i < 6; i += 1) {
+      const closeChild = synthVoiceFrame(SR, 290, childHarmonics, 0.24, i * 512, 512);
+      gate.evaluate(closeChild, SR, 1000 + i * 32);
+    }
+
+    // Wait past 380 ms holdover so the gate closes cleanly.
+    expect(gate.evaluate(silence, SR, 1700).allowAudio).toBe(false);
+
+    const distantAdult = synthVoiceFrame(SR, 115, adultHarmonics, 0.05, 0, 512);
+    const verdict = gate.evaluate(distantAdult, SR, 1732);
+    expect(verdict.decision).toBe('rejected');
+    expect(verdict.allowAudio).toBe(false);
+  });
+
+  it('rejects high-RMS broadband noise when closed without raising closest-speaker reference', () => {
     const gate = new ClosestSpeakerFocusGate({ mode: 'closest', sensitivity: 'balanced' });
 
-    const loudNoise1 = synthWhiteNoise(0.35, 1, 1024);
-    const loudNoise2 = synthWhiteNoise(0.35, 999, 1024);
+    const loudNoise1 = synthWhiteNoise(0.35, 1, 512);
+    const loudNoise2 = synthWhiteNoise(0.35, 999, 512);
     expect(gate.evaluate(loudNoise1, SR, 1000).allowAudio).toBe(false);
-    expect(gate.evaluate(loudNoise2, SR, 1064).allowAudio).toBe(false);
+    expect(gate.evaluate(loudNoise2, SR, 1032).allowAudio).toBe(false);
 
     // A normal close clear speaker right after noise still passes immediately.
-    const closeChild = synthVoiceFrame(SR, 290, childHarmonics, 0.14, 0, 1024);
-    expect(gate.evaluate(closeChild, SR, 1128)).toMatchObject({
+    const closeChild = synthVoiceFrame(SR, 290, childHarmonics, 0.14, 0, 512);
+    expect(gate.evaluate(closeChild, SR, 1064)).toMatchObject({
       decision: 'match',
       allowAudio: true,
     });
   });
 
-  it('switches cleanly when a genuinely closer and clearer speaker starts talking', () => {
+  it('closes holdover cleanly after 380 ms of silence', () => {
     const gate = new ClosestSpeakerFocusGate({ mode: 'closest', sensitivity: 'balanced' });
-
-    // Establish initial speaker at moderate loudness.
-    for (let i = 0; i < 6; i += 1) {
-      gate.evaluate(synthVoiceFrame(SR, 115, adultHarmonics, 0.14, i * 1024, 1024), SR, 1000 + i * 64);
-    }
-
-    // Much closer, louder, clearer child takes over immediately.
-    const closerChild1 = synthVoiceFrame(SR, 290, childHarmonics, 0.28, 0, 1024);
-    const closerChild2 = synthVoiceFrame(SR, 290, childHarmonics, 0.28, 1024, 1024);
-    expect(gate.evaluate(closerChild1, SR, 1500)).toMatchObject({
-      decision: 'match',
-      allowAudio: true,
-    });
-    expect(gate.evaluate(closerChild2, SR, 1564)).toMatchObject({
-      decision: 'match',
-      allowAudio: true,
-    });
-
-    // Previous now-distant speaker should be rejected.
-    const oldDistant1 = synthVoiceFrame(SR, 115, adultHarmonics, 0.08, 0, 1024);
-    const oldDistant2 = synthVoiceFrame(SR, 115, adultHarmonics, 0.08, 1024, 1024);
-    gate.evaluate(oldDistant1, SR, 1700);
-    expect(gate.evaluate(oldDistant2, SR, 1764)).toMatchObject({
-      decision: 'rejected',
-      allowAudio: false,
-    });
-  });
-
-  it('keeps slightly softer trailing speech from the same identified speaker via continuity', () => {
-    const gate = new ClosestSpeakerFocusGate({ mode: 'closest', sensitivity: 'balanced' });
-
-    for (let i = 0; i < 6; i += 1) {
-      gate.evaluate(synthVoiceFrame(SR, 290, childHarmonics, 0.22, i * 1024, 1024), SR, 1000 + i * 64);
-    }
-
-    // Same voice at ~36% relative RMS (below strict 0.45 close threshold, above 0.7x continuity factor).
-    const softerTrailing = synthVoiceFrame(SR, 292, childHarmonics, 0.08, 10_000, 1024);
-    expect(gate.evaluate(softerTrailing, SR, 1450)).toMatchObject({
-      decision: 'match',
-      allowAudio: true,
-    });
-  });
-
-  it('closes holdover quickly after 260 ms of silence', () => {
-    const gate = new ClosestSpeakerFocusGate({ mode: 'closest', sensitivity: 'balanced' });
-    const closeChild = synthVoiceFrame(SR, 290, childHarmonics, 0.22, 0, 1024);
-    const silence = new Float32Array(1024);
+    const closeChild = synthVoiceFrame(SR, 290, childHarmonics, 0.22, 0, 512);
+    const silence = new Float32Array(512);
 
     expect(gate.evaluate(closeChild, SR, 1000).allowAudio).toBe(true);
-    expect(gate.evaluate(silence, SR, 1200)).toMatchObject({ decision: 'silence', allowAudio: true });
-    expect(gate.evaluate(silence, SR, 1320)).toMatchObject({ decision: 'silence', allowAudio: false });
+    expect(gate.evaluate(silence, SR, 1280)).toMatchObject({ decision: 'silence', allowAudio: true });
+    expect(gate.evaluate(silence, SR, 1420)).toMatchObject({ decision: 'silence', allowAudio: false });
   });
 });

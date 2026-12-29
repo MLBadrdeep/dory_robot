@@ -25,7 +25,7 @@ import {
   shouldSendSilenceNudge,
   SPEECH_RMS_THRESHOLD,
 } from '../../domain/initiative.ts';
-import { createSilenceBase64 } from '../../domain/pcm.ts';
+import { createSilenceBase64, encodeGainedPcmBase64 } from '../../domain/pcm.ts';
 import { isSessionActive, type SessionStatus } from '../../domain/sessionStatus.ts';
 import {
   ClosestSpeakerFocusGate,
@@ -116,6 +116,9 @@ export function useVoiceSession(
   const enrollmentRef = useRef<SpeakerEnrollmentSession | null>(null);
   const gateRef = useRef<ClosestSpeakerFocusGate | null>(null);
   const lockUiStateRef = useRef<VoiceLockUiState>('off');
+  const preRollRef = useRef<{ base64: string; samples: Float32Array }[]>([]);
+  const gateWasOpenRef = useRef(false);
+  const rejectedSinceRef = useRef<number | null>(null);
   const wakeLockRef = useRef<WakeLockSentinel | null>(null);
   const connectionRef = useRef<LiveConnection | null>(null);
   const inputRef = useRef<AudioInput | null>(null);
@@ -264,6 +267,9 @@ export function useVoiceSession(
     setActiveTools([]);
     enrollmentRef.current = null;
     gateRef.current?.reset();
+    preRollRef.current = [];
+    gateWasOpenRef.current = false;
+    rejectedSinceRef.current = null;
     setEnrollmentProgress(0);
     setLockUi(
       voiceLockRef.current?.enabled
@@ -439,12 +445,161 @@ export function useVoiceSession(
 
     try {
       await resumed;
-      const grant = await deps.api.createLiveSession(
+
+      const initialLock = voiceLockRef.current;
+      if (initialLock?.enabled) {
+        if (initialLock.mode === 'closest' || initialLock.voiceprint) {
+          gateRef.current = new ClosestSpeakerFocusGate({
+            mode: initialLock.mode,
+            sensitivity: initialLock.sensitivity,
+            voiceprint: initialLock.voiceprint,
+          });
+          enrollmentRef.current = null;
+          setLockUi('listening_locked');
+        } else {
+          gateRef.current = null;
+          enrollmentRef.current = new SpeakerEnrollmentSession();
+          setEnrollmentProgress(0);
+          setLockUi('enrolling');
+        }
+      } else {
+        gateRef.current = null;
+        enrollmentRef.current = null;
+        setLockUi('off');
+      }
+
+      // Create the mic input and start permission/capture IN PARALLEL with fetching the live token.
+      const input = deps.createAudioInput(
+        profile.audio.inputSampleRate,
+        (base64, rms, samples) => {
+          inputLevelRef.current = rms;
+          const active = connectionRef.current;
+          if (!active || mutedRef.current || manualDisconnectRef.current) {
+            return;
+          }
+
+          const nowMs = Date.now();
+          const lock = voiceLockRef.current;
+          if (lock?.enabled && samples && samples.length > 0) {
+            if (lock.mode === 'voiceprint' && !lock.voiceprint && !gateRef.current) {
+              // First-time auto-enrollment (voiceprint mode only).
+              const enrollee = enrollmentRef.current ?? new SpeakerEnrollmentSession();
+              enrollmentRef.current = enrollee;
+              const step = enrollee.addFrame(samples, profile.audio.inputSampleRate);
+              if (step.accepted) {
+                setEnrollmentProgress(step.progress);
+              }
+              if (step.ready) {
+                const vp = enrollee.buildVoiceprint(lock.deviceId, lock.ownerName);
+                enrollmentRef.current = null;
+                gateRef.current = new ClosestSpeakerFocusGate({
+                  mode: 'voiceprint',
+                  sensitivity: lock.sensitivity,
+                  voiceprint: vp,
+                });
+                setEnrollmentProgress(1);
+                setLockUi('listening_locked');
+                lock.onVoiceprintEnrolled(vp);
+              }
+            } else if (gateRef.current) {
+              const verdict = gateRef.current.evaluate(
+                samples,
+                profile.audio.inputSampleRate,
+                nowMs,
+                { isModelSpeaking: statusRef.current === 'speaking' },
+              );
+              const gain = verdict.recommendedGain ?? 1;
+
+              if (!verdict.allowAudio) {
+                gateWasOpenRef.current = false;
+                // Keep a 2-frame (64 ms) pre-roll so opening consonants are never clipped when speech starts.
+                preRollRef.current.push({ base64, samples });
+                if (preRollRef.current.length > 2) {
+                  preRollRef.current.shift();
+                }
+
+                // ALWAYS stream matching-length digital silence so Gemini Live's server VAD clock advances.
+                const silenceB64 = createSilenceBase64(samples.length);
+                if (silenceB64) {
+                  try {
+                    active.sendAudio(silenceB64, profile.audio.inputSampleRate);
+                  } catch {
+                    // Socket may already be closing.
+                  }
+                }
+                if (verdict.decision === 'rejected') {
+                  inputLevelRef.current = 0;
+                  if (rejectedSinceRef.current === null) {
+                    rejectedSinceRef.current = nowMs;
+                  } else if (nowMs - rejectedSinceRef.current >= 280) {
+                    setLockUi('rejected');
+                  }
+                } else {
+                  rejectedSinceRef.current = null;
+                  if (lockUiStateRef.current === 'rejected') {
+                    setLockUi('listening_locked');
+                  }
+                }
+                return;
+              }
+
+              rejectedSinceRef.current = null;
+              if (!gateWasOpenRef.current && preRollRef.current.length > 0) {
+                const queued = preRollRef.current;
+                preRollRef.current = [];
+                for (const item of queued) {
+                  const payload =
+                    gain > 1.05 ? encodeGainedPcmBase64(item.samples, gain) : item.base64;
+                  try {
+                    active.sendAudio(payload, profile.audio.inputSampleRate);
+                  } catch {
+                    // Socket may already be closing.
+                  }
+                }
+              }
+              gateWasOpenRef.current = true;
+
+              if (verdict.decision === 'match') {
+                lastActivityAtRef.current = nowMs;
+                silenceNudgesRef.current = 0;
+                if (lockUiStateRef.current !== 'matched') {
+                  setLockUi('matched');
+                }
+              }
+
+              const outPayload = gain > 1.05 ? encodeGainedPcmBase64(samples, gain) : base64;
+              try {
+                active.sendAudio(outPayload, profile.audio.inputSampleRate);
+              } catch {
+                // Socket may already be closing.
+              }
+              return;
+            }
+          }
+
+          if (rms >= SPEECH_RMS_THRESHOLD) {
+            lastActivityAtRef.current = nowMs;
+            silenceNudgesRef.current = 0;
+          }
+          try {
+            active.sendAudio(base64, profile.audio.inputSampleRate);
+          } catch {
+            // Socket may already be closing.
+          }
+        },
+        (micError) => fail(micError.message),
+      );
+      inputRef.current = input;
+
+      const micStartPromise = input.start();
+      const grantPromise = deps.api.createLiveSession(
         grade,
         modeRef.current,
         childProfileRef.current ?? undefined,
         toSocialSummary(socialConfigRef.current),
       );
+
+      const [, grant] = await Promise.all([micStartPromise, grantPromise]);
       if (manualDisconnectRef.current) {
         await cleanupResources();
         return;
@@ -499,113 +654,6 @@ export function useVoiceSession(
         return;
       }
       connectionRef.current = connection;
-
-      const initialLock = voiceLockRef.current;
-      if (initialLock?.enabled) {
-        if (initialLock.mode === 'closest' || initialLock.voiceprint) {
-          gateRef.current = new ClosestSpeakerFocusGate({
-            mode: initialLock.mode,
-            sensitivity: initialLock.sensitivity,
-            voiceprint: initialLock.voiceprint,
-          });
-          enrollmentRef.current = null;
-          setLockUi('listening_locked');
-        } else {
-          gateRef.current = null;
-          enrollmentRef.current = new SpeakerEnrollmentSession();
-          setEnrollmentProgress(0);
-          setLockUi('enrolling');
-        }
-      } else {
-        gateRef.current = null;
-        enrollmentRef.current = null;
-        setLockUi('off');
-      }
-
-      const input = deps.createAudioInput(
-        profile.audio.inputSampleRate,
-        (base64, rms, samples) => {
-          inputLevelRef.current = rms;
-          const active = connectionRef.current;
-          if (!active || mutedRef.current || manualDisconnectRef.current) {
-            return;
-          }
-
-          const lock = voiceLockRef.current;
-          if (lock?.enabled && samples && samples.length > 0) {
-            if (lock.mode === 'voiceprint' && !lock.voiceprint && !gateRef.current) {
-              // First-time auto-enrollment (voiceprint mode only).
-              const enrollee = enrollmentRef.current ?? new SpeakerEnrollmentSession();
-              enrollmentRef.current = enrollee;
-              const step = enrollee.addFrame(samples, profile.audio.inputSampleRate);
-              if (step.accepted) {
-                setEnrollmentProgress(step.progress);
-              }
-              if (step.ready) {
-                const vp = enrollee.buildVoiceprint(lock.deviceId, lock.ownerName);
-                enrollmentRef.current = null;
-                gateRef.current = new ClosestSpeakerFocusGate({
-                  mode: 'voiceprint',
-                  sensitivity: lock.sensitivity,
-                  voiceprint: vp,
-                });
-                setEnrollmentProgress(1);
-                setLockUi('listening_locked');
-                lock.onVoiceprintEnrolled(vp);
-              }
-            } else if (gateRef.current) {
-              const verdict = gateRef.current.evaluate(
-                samples,
-                profile.audio.inputSampleRate,
-                Date.now(),
-                { isModelSpeaking: statusRef.current === 'speaking' },
-              );
-              if (!verdict.allowAudio) {
-                // ALWAYS stream matching-length digital silence so Gemini Live's server VAD clock advances.
-                const silenceB64 = createSilenceBase64(samples.length);
-                if (silenceB64) {
-                  try {
-                    active.sendAudio(silenceB64, profile.audio.inputSampleRate);
-                  } catch {
-                    // Socket may already be closing.
-                  }
-                }
-                if (verdict.decision === 'rejected') {
-                  inputLevelRef.current = 0;
-                  setLockUi('rejected');
-                } else if (lockUiStateRef.current === 'rejected') {
-                  setLockUi('listening_locked');
-                }
-                return;
-              }
-              if (verdict.decision === 'match') {
-                lastActivityAtRef.current = Date.now();
-                silenceNudgesRef.current = 0;
-                setLockUi('matched');
-              }
-              try {
-                active.sendAudio(base64, profile.audio.inputSampleRate);
-              } catch {
-                // Socket may already be closing.
-              }
-              return;
-            }
-          }
-
-          if (rms >= SPEECH_RMS_THRESHOLD) {
-            lastActivityAtRef.current = Date.now();
-            silenceNudgesRef.current = 0;
-          }
-          try {
-            active.sendAudio(base64, profile.audio.inputSampleRate);
-          } catch {
-            // Socket may already be closing.
-          }
-        },
-        (micError) => fail(micError.message),
-      );
-      inputRef.current = input;
-      await input.start();
 
       if (statusRef.current === 'connecting' && !manualDisconnectRef.current) {
         updateStatus('listening');

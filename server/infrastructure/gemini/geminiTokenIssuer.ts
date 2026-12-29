@@ -203,9 +203,9 @@ export function createGeminiTokenIssuer(apiKey: string): LiveTokenIssuer {
               realtimeInputConfig: {
                 automaticActivityDetection: {
                   startOfSpeechSensitivity: StartSensitivity.START_SENSITIVITY_HIGH,
-                  endOfSpeechSensitivity: EndSensitivity.END_SENSITIVITY_HIGH,
-                  prefixPaddingMs: 120,
-                  silenceDurationMs: 420,
+                  endOfSpeechSensitivity: EndSensitivity.END_SENSITIVITY_LOW,
+                  prefixPaddingMs: 140,
+                  silenceDurationMs: 900,
                 },
               },
               tools: [{ functionDeclarations: DORY_TOOL_DECLARATIONS }],

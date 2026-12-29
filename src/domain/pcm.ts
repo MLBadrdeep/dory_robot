@@ -164,4 +164,31 @@ export function createSilenceBase64(sampleCount: number): string {
   return encoded;
 }
 
+/**
+ * Applies linear gain with a soft-knee limiter above 0.85 and encodes to base64 Int16 PCM.
+ * Used for boosting quiet close microphones without clipping or amplifying rejected background audio.
+ */
+export function encodeGainedPcmBase64(samples: Float32Array, gain: number): string {
+  if (samples.length === 0) {
+    return '';
+  }
+  const safeGain = Number.isFinite(gain) ? Math.max(0, Math.min(8, gain)) : 1;
+  if (Math.abs(safeGain - 1) < 0.001) {
+    return int16ToBase64(float32ToInt16Pcm(samples));
+  }
+  const out = new Float32Array(samples.length);
+  for (let i = 0; i < samples.length; i += 1) {
+    const raw = (samples[i] ?? 0) * safeGain;
+    const abs = Math.abs(raw);
+    if (abs <= 0.85) {
+      out[i] = Number.isFinite(raw) ? raw : 0;
+    } else if (Number.isFinite(raw)) {
+      out[i] = Math.sign(raw) * (0.85 + 0.15 * Math.tanh((abs - 0.85) / 0.15));
+    } else {
+      out[i] = 0;
+    }
+  }
+  return int16ToBase64(float32ToInt16Pcm(out));
+}
+
 export { INT16_MAX, INT16_MIN };

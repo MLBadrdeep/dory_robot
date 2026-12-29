@@ -1,7 +1,7 @@
-/** Shared timing for the experience composition. */
-export const FPS = 60;
+/** Shared timing for the experience composition (30 FPS halves main-thread SVG CPU load). */
+export const FPS = 30;
 /** 10 s loop. Every ambient motion completes whole cycles per loop → seamless. */
-export const LOOP = 600;
+export const LOOP = 300;
 export const TAU = Math.PI * 2;
 
 /** sin wave completing `cycles` full turns per loop. */

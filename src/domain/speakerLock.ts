@@ -38,33 +38,36 @@ export const VOICE_LOCK_LABELS: Readonly<Record<VoiceLockSensitivity, string>> =
 };
 
 interface FocusThresholds {
-  readonly minSnr: number;
-  readonly minRelRatio: number;
-  readonly minClarity: number;
-  readonly minFocus: number;
+  readonly openSnr: number;
+  readonly openRelRatio: number;
+  readonly openClarity: number;
+  readonly minSpeechBand: number;
 }
 
 const FOCUS_THRESHOLDS: Readonly<Record<VoiceLockSensitivity, FocusThresholds>> = {
-  relaxed: { minSnr: 2.0, minRelRatio: 0.34, minClarity: 0.38, minFocus: 0.42 },
-  balanced: { minSnr: 2.5, minRelRatio: 0.45, minClarity: 0.45, minFocus: 0.50 },
-  strict: { minSnr: 3.2, minRelRatio: 0.56, minClarity: 0.52, minFocus: 0.58 },
+  relaxed: { openSnr: 1.8, openRelRatio: 0.28, openClarity: 0.42, minSpeechBand: 0.30 },
+  balanced: { openSnr: 2.3, openRelRatio: 0.38, openClarity: 0.48, minSpeechBand: 0.34 },
+  strict: { openSnr: 3.1, openRelRatio: 0.50, openClarity: 0.56, minSpeechBand: 0.38 },
 };
 
-/** ~1.2–2.3 seconds of clean voiced speech depending on frame size. */
+/** ~0.6–1.5 seconds of clean voiced speech depending on frame size. */
 export const REQUIRED_ENROLLMENT_FRAMES = 18;
 const FFT_SIZE = 512;
 const NUM_MEL_BANDS = 16;
-const MIN_VOICE_RMS = 0.012;
+const MIN_VOICE_RMS = 0.004;
 const MIN_ENROLL_CLARITY = 0.40;
-const HOLDOVER_MS = 260;
+const HOLDOVER_MS = 380;
 const EMA_ALPHA = 0.45;
 const REJECT_STREAK_REQUIRED = 2;
-const ACTIVE_SPEAKER_IDLE_MS = 4500;
-const CLOSEST_DECAY_IDLE_MS = 3000;
-const CLOSEST_DECAY_HALF_LIFE_MS = 10_000;
-const TAKEOVER_RMS_RATIO = 1.25;
-const TAKEOVER_STREAK_REQUIRED = 2;
-const MODEL_SPEAKING_BARGE_BONUS = 0.08;
+const CLOSEST_DECAY_IDLE_MS = 1500;
+const CLOSEST_DECAY_HALF_LIFE_MS = 5000;
+const SUSTAIN_NOISE_MULT = 1.35;
+const SUSTAIN_REL_RATIO = 0.12;
+const TARGET_OUTPUT_RMS = 0.14;
+const MIN_GAIN_REF_RMS = 0.015;
+const MAX_OUTPUT_GAIN = 4.0;
+const MODEL_SPEAKING_CLARITY_BONUS = 0.06;
+const MODEL_SPEAKING_SNR_BONUS = 0.4;
 
 export interface VoiceprintProfile {
   readonly deviceId: string;
@@ -100,17 +103,6 @@ interface AcousticFeatures {
   readonly directRatio: number;
   readonly tonality: number;
   readonly clarityScore: number;
-}
-
-interface ActiveSpeakerState {
-  melMean: number[];
-  meanF0Hz: number;
-  stdF0Hz: number;
-  f0M2: number;
-  f0Count: number;
-  meanCentroidHz: number;
-  frameCount: number;
-  lastHeardAt: number;
 }
 
 const clamp01 = (v: number): number => Math.max(0, Math.min(1, v));
@@ -507,6 +499,7 @@ export interface SpeakerGateResult {
   readonly decision: SpeakerGateDecision;
   readonly score: number | null;
   readonly allowAudio: boolean;
+  readonly recommendedGain?: number;
 }
 
 export interface ClosestSpeakerFocusOptions {
@@ -537,14 +530,14 @@ export class ClosestSpeakerFocusGate {
   private sensitivity: VoiceLockSensitivity;
   private voiceprint: VoiceprintProfile | null;
 
-  private noiseFloorRms = 0.008;
+  private noiseFloorRms = 0.004;
   private closestSpeakerRms = 0;
+  private outputGain = 1;
+  private gateOpen = false;
   private lastAcceptedAt = 0;
   private lastEvalAt = 0;
   private smoothedScore: number | null = null;
   private rejectStreak = 0;
-  private takeoverStreak = 0;
-  private activeSpeaker: ActiveSpeakerState | null = null;
 
   constructor(options: ClosestSpeakerFocusOptions) {
     this.mode = options.mode;
@@ -557,7 +550,7 @@ export class ClosestSpeakerFocusGate {
       this.mode = mode;
       this.smoothedScore = null;
       this.rejectStreak = 0;
-      this.takeoverStreak = 0;
+      this.gateOpen = false;
     }
   }
 
@@ -574,25 +567,25 @@ export class ClosestSpeakerFocusGate {
   }
 
   reset(): void {
-    this.noiseFloorRms = 0.008;
+    this.noiseFloorRms = 0.004;
     this.closestSpeakerRms = 0;
+    this.outputGain = 1;
+    this.gateOpen = false;
     this.lastAcceptedAt = 0;
     this.lastEvalAt = 0;
     this.smoothedScore = null;
     this.rejectStreak = 0;
-    this.takeoverStreak = 0;
-    this.activeSpeaker = null;
   }
 
   private updateNoiseFloor(rms: number, clarityScore: number, isModelSpeaking: boolean): void {
     if (isModelSpeaking) return;
     if (rms < this.noiseFloorRms) {
-      this.noiseFloorRms = 0.25 * rms + 0.75 * this.noiseFloorRms;
-    } else if (clarityScore < 0.35) {
-      // Only let low-clarity steady noise nudge the noise floor upward slowly.
-      this.noiseFloorRms = 0.03 * rms + 0.97 * this.noiseFloorRms;
+      this.noiseFloorRms = 0.20 * rms + 0.80 * this.noiseFloorRms;
+    } else if (!this.gateOpen && clarityScore < 0.32) {
+      // Only let low-clarity steady noise nudge the noise floor upward slowly while closed.
+      this.noiseFloorRms = 0.02 * rms + 0.98 * this.noiseFloorRms;
     }
-    this.noiseFloorRms = Math.max(0.003, Math.min(0.08, this.noiseFloorRms));
+    this.noiseFloorRms = Math.max(0.0015, Math.min(0.05, this.noiseFloorRms));
   }
 
   private decayClosestSpeaker(nowMs: number): void {
@@ -603,68 +596,42 @@ export class ClosestSpeakerFocusGate {
     if (idleMs <= CLOSEST_DECAY_IDLE_MS) {
       return;
     }
-    const dt = this.lastEvalAt > 0 ? Math.max(0, Math.min(1000, nowMs - this.lastEvalAt)) : 64;
+    const dt = this.lastEvalAt > 0 ? Math.max(0, Math.min(1000, nowMs - this.lastEvalAt)) : 32;
     const decayFactor = Math.pow(0.5, dt / CLOSEST_DECAY_HALF_LIFE_MS);
     this.closestSpeakerRms = Math.max(0, this.closestSpeakerRms * decayFactor);
     if (this.closestSpeakerRms < MIN_VOICE_RMS) {
       this.closestSpeakerRms = 0;
+      this.outputGain = 1;
     }
   }
 
-  private seedActiveSpeaker(features: AcousticFeatures, nowMs: number): void {
-    this.activeSpeaker = {
-      melMean: [...features.mel],
-      meanF0Hz: features.f0Hz ?? 0,
-      stdF0Hz: 0,
-      f0M2: 0,
-      f0Count: features.f0Hz ? 1 : 0,
-      meanCentroidHz: features.centroidHz,
-      frameCount: 1,
-      lastHeardAt: nowMs,
-    };
-  }
-
-  private updateActiveSpeaker(features: AcousticFeatures, nowMs: number): void {
-    if (!this.activeSpeaker) {
-      this.seedActiveSpeaker(features, nowMs);
+  private updateOutputGain(): void {
+    if (this.closestSpeakerRms <= 0) {
+      this.outputGain = 1;
       return;
     }
-
-    const alpha = Math.max(0.08, 1 / Math.min(20, this.activeSpeaker.frameCount + 1));
-    const updatedMel = this.activeSpeaker.melMean.map(
-      (v, i) => (1 - alpha) * v + alpha * (features.mel[i] ?? 0),
+    const target = Math.max(
+      1.0,
+      Math.min(MAX_OUTPUT_GAIN, TARGET_OUTPUT_RMS / Math.max(this.closestSpeakerRms, MIN_GAIN_REF_RMS)),
     );
-    this.activeSpeaker.melMean = normalizeMel(updatedMel);
-
-    if (features.f0Hz) {
-      this.activeSpeaker.f0Count += 1;
-      const n = this.activeSpeaker.f0Count;
-      const delta = features.f0Hz - this.activeSpeaker.meanF0Hz;
-      this.activeSpeaker.meanF0Hz += delta / n;
-      const delta2 = features.f0Hz - this.activeSpeaker.meanF0Hz;
-      this.activeSpeaker.f0M2 += delta * delta2;
-      this.activeSpeaker.stdF0Hz = n > 1 ? Math.sqrt(this.activeSpeaker.f0M2 / n) : 0;
-    }
-
-    if (features.centroidHz > 0) {
-      this.activeSpeaker.meanCentroidHz =
-        this.activeSpeaker.meanCentroidHz > 0
-          ? (1 - alpha) * this.activeSpeaker.meanCentroidHz + alpha * features.centroidHz
-          : features.centroidHz;
-    }
-
-    this.activeSpeaker.frameCount += 1;
-    this.activeSpeaker.lastHeardAt = nowMs;
+    this.outputGain = 0.15 * target + 0.85 * this.outputGain;
   }
 
-  private updateClosestRms(rms: number, isTakeover: boolean): void {
-    if (this.closestSpeakerRms <= 0 || isTakeover || rms > this.closestSpeakerRms) {
-      // Fast attack when a closer clear speaker talks (or on takeover).
-      this.closestSpeakerRms =
-        this.closestSpeakerRms <= 0 || isTakeover ? rms : 0.65 * rms + 0.35 * this.closestSpeakerRms;
+  private updateClosestRms(rms: number, isFirstLock = false): void {
+    if (this.closestSpeakerRms <= 0 || isFirstLock) {
+      this.closestSpeakerRms = rms;
+      this.outputGain = Math.max(
+        1.0,
+        Math.min(MAX_OUTPUT_GAIN, TARGET_OUTPUT_RMS / Math.max(rms, MIN_GAIN_REF_RMS)),
+      );
+    } else if (rms > this.closestSpeakerRms) {
+      // Fast attack when a closer clear speaker talks.
+      this.closestSpeakerRms = 0.50 * rms + 0.50 * this.closestSpeakerRms;
+      this.updateOutputGain();
     } else {
       // Gentle adapt to natural speaking volume variations of the active speaker.
-      this.closestSpeakerRms = 0.08 * rms + 0.92 * this.closestSpeakerRms;
+      this.closestSpeakerRms = 0.06 * rms + 0.94 * this.closestSpeakerRms;
+      this.updateOutputGain();
     }
   }
 
@@ -680,27 +647,29 @@ export class ClosestSpeakerFocusGate {
 
     const rms = estimateRms(samples);
     const features = analyzeAcousticFrame(samples, sampleRate);
-    if (!features) {
-      this.updateNoiseFloor(rms, 0, isModelSpeaking);
-      this.takeoverStreak = 0;
-      const inHoldover = this.lastAcceptedAt > 0 && nowMs - this.lastAcceptedAt <= HOLDOVER_MS;
-      return { decision: 'silence', score: this.smoothedScore, allowAudio: inHoldover };
-    }
-
-    this.updateNoiseFloor(features.rms, features.clarityScore, isModelSpeaking);
-
     const th = FOCUS_THRESHOLDS[this.sensitivity];
-    const snr = features.rms / Math.max(this.noiseFloorRms, 0.004);
+    const snr = rms / Math.max(this.noiseFloorRms, 0.0015);
     const relativeCloseness =
-      this.closestSpeakerRms > 0 ? features.rms / this.closestSpeakerRms : 1;
+      this.closestSpeakerRms > 0 ? rms / this.closestSpeakerRms : 1;
     const snrNorm = clamp01((snr - 1.2) / 5.0);
-    const relNorm = clamp01((relativeCloseness - 0.15) / 0.85);
-    const proximityScore = 0.55 * snrNorm + 0.45 * relNorm;
-    const focusScore = 0.55 * proximityScore + 0.45 * features.clarityScore;
+    const relNorm = clamp01((relativeCloseness - 0.12) / 0.88);
+    const clarity = features?.clarityScore ?? 0;
+    const focusScore = 0.55 * (0.55 * snrNorm + 0.45 * relNorm) + 0.45 * clarity;
 
-    // Mode 1: Enrolled voiceprint lock (with clarity/SNR pre-check).
+    // Mode 1: Enrolled voiceprint lock (with clarity/SNR pre-check and target-only gain).
     if (this.mode === 'voiceprint' && this.voiceprint) {
-      if (features.clarityScore < th.minClarity * 0.85 || snr < th.minSnr * 0.85) {
+      if (!features) {
+        this.updateNoiseFloor(rms, 0, isModelSpeaking);
+        const inHoldover = this.lastAcceptedAt > 0 && nowMs - this.lastAcceptedAt <= HOLDOVER_MS;
+        return {
+          decision: 'silence',
+          score: this.smoothedScore,
+          allowAudio: inHoldover,
+          recommendedGain: inHoldover ? this.outputGain : 1,
+        };
+      }
+      this.updateNoiseFloor(features.rms, features.clarityScore, isModelSpeaking);
+      if (features.clarityScore < th.openClarity * 0.85 || snr < th.openSnr * 0.85) {
         return this.rejectWithGrace(nowMs, focusScore);
       }
 
@@ -713,108 +682,91 @@ export class ClosestSpeakerFocusGate {
       if (this.smoothedScore >= VOICE_LOCK_THRESHOLDS[this.sensitivity]) {
         this.lastAcceptedAt = nowMs;
         this.rejectStreak = 0;
-        this.updateClosestRms(features.rms, false);
-        return { decision: 'match', score: this.smoothedScore, allowAudio: true };
+        this.updateClosestRms(features.rms);
+        return {
+          decision: 'match',
+          score: this.smoothedScore,
+          allowAudio: true,
+          recommendedGain: this.outputGain,
+        };
       }
       return this.rejectWithGrace(nowMs, this.smoothedScore);
     }
 
-    // Mode 2: Automatic Closest & Clearest Speaker Focus.
-    if (features.clarityScore < th.minClarity) {
-      this.takeoverStreak = 0;
-      return this.rejectWithGrace(nowMs, focusScore);
-    }
+    // Mode 2: Automatic Closest & Clearest Speaker Focus with asymmetric attack/sustain hysteresis.
+    // While OPEN, never chop soft syllables or unvoiced Arabic consonants mid-sentence!
+    if (this.gateOpen) {
+      const sustainFloor = Math.max(MIN_VOICE_RMS, this.noiseFloorRms * SUSTAIN_NOISE_MULT);
+      const relSustainOk =
+        this.closestSpeakerRms <= 0 || rms >= this.closestSpeakerRms * SUSTAIN_REL_RATIO;
 
-    const requiredFocus = isModelSpeaking ? th.minFocus + MODEL_SPEAKING_BARGE_BONUS : th.minFocus;
-    const isCloseAndClear =
-      snr >= th.minSnr &&
-      relativeCloseness >= th.minRelRatio &&
-      focusScore >= requiredFocus;
-
-    const active = this.activeSpeaker;
-    const activeRecent =
-      active !== null && nowMs - active.lastHeardAt < ACTIVE_SPEAKER_IDLE_MS;
-    const voiceMatch =
-      active !== null && active.frameCount >= 4 ? scoreFeatures(features, active) : null;
-
-    // Voice-match continuity keeps slightly softer word endings of the same identified speaker.
-    if (
-      voiceMatch !== null &&
-      voiceMatch >= 0.68 &&
-      snr >= th.minSnr * 0.75 &&
-      relativeCloseness >= th.minRelRatio * 0.70 &&
-      !isModelSpeaking
-    ) {
-      this.takeoverStreak = 0;
-      this.rejectStreak = 0;
-      this.lastAcceptedAt = nowMs;
-      this.smoothedScore = focusScore;
-      this.updateClosestRms(features.rms, false);
-      if (features.voicingCorr >= 0.48) {
-        this.updateActiveSpeaker(features, nowMs);
-      } else if (this.activeSpeaker) {
-        this.activeSpeaker.lastHeardAt = nowMs;
-      }
-      return { decision: 'match', score: focusScore, allowAudio: true };
-    }
-
-    // Competing different voice while active speaker was recently talking.
-    if (activeRecent && voiceMatch !== null && voiceMatch < 0.55) {
-      const genuinelyCloser =
-        this.closestSpeakerRms > 0 &&
-        features.rms >= this.closestSpeakerRms * TAKEOVER_RMS_RATIO &&
-        features.clarityScore >= th.minClarity &&
-        focusScore >= requiredFocus;
-
-      if (genuinelyCloser) {
-        this.takeoverStreak += 1;
-        this.rejectStreak = 0;
+      if (rms >= sustainFloor && relSustainOk) {
         this.lastAcceptedAt = nowMs;
+        this.rejectStreak = 0;
         this.smoothedScore = focusScore;
-        if (this.takeoverStreak >= TAKEOVER_STREAK_REQUIRED) {
-          this.seedActiveSpeaker(features, nowMs);
-          this.updateClosestRms(features.rms, true);
-          this.takeoverStreak = 0;
+        // Only adapt reference on genuinely clear speech so a mid-sentence clap cannot inflate it.
+        if (features && features.clarityScore >= th.openClarity) {
+          this.updateClosestRms(features.rms);
         }
-        return { decision: 'match', score: focusScore, allowAudio: true };
+        return {
+          decision: 'match',
+          score: focusScore,
+          allowAudio: true,
+          recommendedGain: this.outputGain,
+        };
       }
 
-      this.takeoverStreak = 0;
-      return this.rejectWithGrace(nowMs, focusScore);
+      this.updateNoiseFloor(rms, clarity, isModelSpeaking);
+      const inHoldover = this.lastAcceptedAt > 0 && nowMs - this.lastAcceptedAt <= HOLDOVER_MS;
+      if (inHoldover) {
+        return {
+          decision: 'silence',
+          score: this.smoothedScore,
+          allowAudio: true,
+          recommendedGain: this.outputGain,
+        };
+      }
+      this.gateOpen = false;
+      return { decision: 'silence', score: this.smoothedScore, allowAudio: false, recommendedGain: 1 };
     }
 
-    if (!isCloseAndClear) {
-      this.takeoverStreak = 0;
-      return this.rejectWithGrace(nowMs, focusScore);
+    // CLOSED — strict onset check to pick only the closest, clearest speaker.
+    if (!features) {
+      this.updateNoiseFloor(rms, 0, isModelSpeaking);
+      return { decision: 'silence', score: this.smoothedScore, allowAudio: false, recommendedGain: 1 };
     }
 
-    // Active speaker has been silent long enough: let a new close & clear speaker take over cleanly.
-    if (active !== null && !activeRecent && voiceMatch !== null && voiceMatch < 0.55) {
-      this.takeoverStreak += 1;
-      this.rejectStreak = 0;
+    this.updateNoiseFloor(features.rms, features.clarityScore, isModelSpeaking);
+    const requiredSnr = th.openSnr + (isModelSpeaking ? MODEL_SPEAKING_SNR_BONUS : 0);
+    const requiredClarity = th.openClarity + (isModelSpeaking ? MODEL_SPEAKING_CLARITY_BONUS : 0);
+    const passesOnset =
+      snr >= requiredSnr &&
+      relativeCloseness >= th.openRelRatio &&
+      features.speechBandRatio >= th.minSpeechBand &&
+      features.clarityScore >= requiredClarity;
+
+    if (passesOnset) {
+      this.gateOpen = true;
       this.lastAcceptedAt = nowMs;
+      this.rejectStreak = 0;
       this.smoothedScore = focusScore;
-      if (this.takeoverStreak >= TAKEOVER_STREAK_REQUIRED) {
-        this.seedActiveSpeaker(features, nowMs);
-        this.updateClosestRms(features.rms, true);
-        this.takeoverStreak = 0;
-      }
-      return { decision: 'match', score: focusScore, allowAudio: true };
+      this.updateClosestRms(features.rms);
+      return {
+        decision: 'match',
+        score: focusScore,
+        allowAudio: true,
+        recommendedGain: this.outputGain,
+      };
     }
 
-    // First-frame immediate accept for a close, clear speaker (zero enrollment delay).
-    this.takeoverStreak = 0;
-    this.rejectStreak = 0;
-    this.lastAcceptedAt = nowMs;
+    this.rejectStreak += 1;
     this.smoothedScore = focusScore;
-    this.updateClosestRms(features.rms, false);
-    if (features.voicingCorr >= 0.48) {
-      this.updateActiveSpeaker(features, nowMs);
-    } else if (this.activeSpeaker) {
-      this.activeSpeaker.lastHeardAt = nowMs;
-    }
-
-    return { decision: 'match', score: focusScore, allowAudio: true };
+    return {
+      decision: 'rejected',
+      score: focusScore,
+      allowAudio: false,
+      recommendedGain: 1,
+    };
   }
 
   private rejectWithGrace(nowMs: number, score: number): SpeakerGateResult {
@@ -829,6 +781,7 @@ export class ClosestSpeakerFocusGate {
       decision: stillInGrace ? 'match' : 'rejected',
       score,
       allowAudio: stillInGrace,
+      recommendedGain: stillInGrace ? this.outputGain : 1,
     };
   }
 }
