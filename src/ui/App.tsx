@@ -29,6 +29,20 @@ import {
 import { buildModeSwitchPrompt } from '../domain/initiative.ts';
 import { isSessionActive } from '../domain/sessionStatus.ts';
 import {
+  clearVoiceprint,
+  loadVoiceLockEnabled,
+  loadVoiceLockSensitivity,
+  loadVoiceprint,
+  saveVoiceLockEnabled,
+  saveVoiceLockSensitivity,
+  saveVoiceprint,
+  SpeakerEnrollmentSession,
+  VOICE_LOCK_LABELS,
+  VOICE_LOCK_SENSITIVITIES,
+  type VoiceLockSensitivity,
+  type VoiceprintProfile,
+} from '../domain/speakerLock.ts';
+import {
   DEFAULT_VOICE_STYLE,
   VOICE_STYLE_PRESETS,
   VOICE_STYLES,
@@ -117,6 +131,11 @@ function VoiceStudio({ deps, profile }: VoiceStudioProps) {
   const [grade, setGrade] = useState<CurriculumGrade>(readStoredGrade);
   const [mode, setMode] = useState<ConversationMode>(readStoredMode);
   const [voiceStyle, setVoiceStyle] = useState<VoiceStyle>(readStoredVoiceStyle);
+  const [voiceprint, setVoiceprint] = useState<VoiceprintProfile | null>(() => loadVoiceprint());
+  const [voiceLockEnabled, setVoiceLockEnabled] = useState<boolean>(() => loadVoiceLockEnabled());
+  const [voiceLockSensitivity, setVoiceLockSensitivity] = useState<VoiceLockSensitivity>(() =>
+    loadVoiceLockSensitivity(),
+  );
   const [childProfile, setChildProfile] = useState<ChildProfile>(() => loadChildProfile(readStoredGrade()));
   const [socialConfig, setSocialConfig] = useState<StoredSocialConfig>(() => loadSocialConfig());
   const [uploading, setUploading] = useState(false);
@@ -146,6 +165,8 @@ function VoiceStudio({ deps, profile }: VoiceStudioProps) {
     muted,
     error,
     activeTools,
+    voiceLockState,
+    enrollmentProgress,
     connect,
     disconnect,
     toggleMute,
@@ -170,6 +191,20 @@ function VoiceStudio({ deps, profile }: VoiceStudioProps) {
       setNotice('⏹️ تم إيقاف التشغيل.');
     },
     VOICE_STYLE_PRESETS[voiceStyle].factor,
+    {
+      enabled: voiceLockEnabled,
+      sensitivity: voiceLockSensitivity,
+      voiceprint,
+      deviceId: childProfile.deviceId,
+      ownerName: childProfile.name,
+      onVoiceprintEnrolled: (vp) => {
+        setVoiceprint(vp);
+        saveVoiceprint(vp);
+        setNotice(
+          `🔒 تم حفظ بصمة صوتك${childProfile.name ? ` يا ${childProfile.name}` : ''}! دوري هتسمعك إنت بس.`,
+        );
+      },
+    },
   );
   const active = isSessionActive(status);
   const socialSummary = toSocialSummary(socialConfig);
@@ -192,6 +227,14 @@ function VoiceStudio({ deps, profile }: VoiceStudioProps) {
   useEffect(() => {
     globalThis.localStorage?.setItem(VOICE_STYLE_STORAGE_KEY, voiceStyle);
   }, [voiceStyle]);
+
+  useEffect(() => {
+    saveVoiceLockEnabled(voiceLockEnabled);
+  }, [voiceLockEnabled]);
+
+  useEffect(() => {
+    saveVoiceLockSensitivity(voiceLockSensitivity);
+  }, [voiceLockSensitivity]);
 
   useEffect(() => {
     saveChildProfile(childProfile);
@@ -303,11 +346,11 @@ function VoiceStudio({ deps, profile }: VoiceStudioProps) {
         <div className="top-actions">
           <button
             type="button"
-            className="pill action-pill"
+            className={`pill action-pill ${voiceLockEnabled && voiceprint ? 'action-pill--linked' : ''}`}
             onClick={() => setProfileOpen(true)}
-            title="بيانات الطفل المحفوظة على الجهاز ده"
+            title="بيانات الطفل وبصمة الصوت المحفوظة على الجهاز ده"
           >
-            👤 {childProfile.name || 'بياناتي'}
+            {voiceLockEnabled && voiceprint ? '🔒' : '👤'} {childProfile.name || 'بياناتي'}
           </button>
           <button
             type="button"
@@ -334,6 +377,16 @@ function VoiceStudio({ deps, profile }: VoiceStudioProps) {
       ) : notice ? (
         <div className="pill toast toast--info" role="status">
           <span className="toast-message">{notice}</span>
+        </div>
+      ) : null}
+
+      {active && voiceLockState === 'enrolling' ? (
+        <div className="pill lock-status lock-status--learn" role="status" aria-live="polite">
+          🎙️ دوري بتتعرف على بصمة صوتك… {Math.round(enrollmentProgress * 100)}%
+        </div>
+      ) : active && voiceLockState === 'rejected' ? (
+        <div className="pill lock-status lock-status--blocked" role="status" aria-live="polite">
+          🔒 صوت مختلف — دوري بتسمع {childProfile.name || 'صاحب الجهاز'} بس
         </div>
       ) : null}
 
@@ -404,10 +457,28 @@ function VoiceStudio({ deps, profile }: VoiceStudioProps) {
 
       {profileOpen ? (
         <ProfilePanel
+          deps={deps}
+          sampleRate={profile.audio.inputSampleRate}
           profile={childProfile}
           voiceStyle={voiceStyle}
+          voiceprint={voiceprint}
+          voiceLockEnabled={voiceLockEnabled}
+          voiceLockSensitivity={voiceLockSensitivity}
+          sessionActive={active}
           assistantName={profile.name}
           onVoiceStyleChange={setVoiceStyle}
+          onVoiceLockEnabledChange={setVoiceLockEnabled}
+          onVoiceLockSensitivityChange={setVoiceLockSensitivity}
+          onVoiceprintChange={(vp) => {
+            setVoiceprint(vp);
+            if (vp) {
+              saveVoiceprint(vp);
+              setNotice(`🔒 تم حفظ بصمة صوتك${childProfile.name ? ` يا ${childProfile.name}` : ''}!`);
+            } else {
+              clearVoiceprint();
+              setNotice('تم مسح بصمة الصوت. هتتعرف على الصوت الجديد في أول مكالمة.');
+            }
+          }}
           onSave={(next) => {
             setChildProfile(next);
             if (next.grade) {
@@ -516,10 +587,19 @@ function MediaPlayerCard({ media, onSwitch, onClose }: MediaPlayerCardProps) {
 }
 
 interface ProfilePanelProps {
+  readonly deps: ClientDeps;
+  readonly sampleRate: number;
   readonly profile: ChildProfile;
   readonly voiceStyle: VoiceStyle;
+  readonly voiceprint: VoiceprintProfile | null;
+  readonly voiceLockEnabled: boolean;
+  readonly voiceLockSensitivity: VoiceLockSensitivity;
+  readonly sessionActive: boolean;
   readonly assistantName: string;
   readonly onVoiceStyleChange: (next: VoiceStyle) => void;
+  readonly onVoiceLockEnabledChange: (enabled: boolean) => void;
+  readonly onVoiceLockSensitivityChange: (next: VoiceLockSensitivity) => void;
+  readonly onVoiceprintChange: (next: VoiceprintProfile | null) => void;
   readonly onSave: (next: ChildProfile) => void;
   readonly onReset: () => void;
   readonly onClose: () => void;
@@ -527,10 +607,19 @@ interface ProfilePanelProps {
 
 /** Per-device child profile panel: Dory remembers these across every call on this device. */
 function ProfilePanel({
+  deps,
+  sampleRate,
   profile,
   voiceStyle,
+  voiceprint,
+  voiceLockEnabled,
+  voiceLockSensitivity,
+  sessionActive,
   assistantName,
   onVoiceStyleChange,
+  onVoiceLockEnabledChange,
+  onVoiceLockSensitivityChange,
+  onVoiceprintChange,
   onSave,
   onReset,
   onClose,
@@ -541,6 +630,59 @@ function ProfilePanel({
   const [likes, setLikes] = useState(profile.likes);
   const [favoriteGames, setFavoriteGames] = useState(profile.favoriteGames);
   const [friends, setFriends] = useState(profile.friends);
+  const [recording, setRecording] = useState(false);
+  const [recProgress, setRecProgress] = useState(0);
+  const [recError, setRecError] = useState<string | null>(null);
+  const micRef = useRef<ReturnType<ClientDeps['createAudioInput']> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      const mic = micRef.current;
+      micRef.current = null;
+      void mic?.stop().catch(() => undefined);
+    };
+  }, []);
+
+  const stopEnrollment = async () => {
+    const mic = micRef.current;
+    micRef.current = null;
+    setRecording(false);
+    await mic?.stop().catch(() => undefined);
+  };
+
+  const startEnrollment = async () => {
+    setRecError(null);
+    setRecProgress(0);
+    setRecording(true);
+    const session = new SpeakerEnrollmentSession();
+
+    const mic = deps.createAudioInput(
+      sampleRate,
+      (_b64, _rms, samples) => {
+        if (!samples || samples.length === 0) return;
+        const step = session.addFrame(samples, sampleRate);
+        if (step.accepted) {
+          setRecProgress(step.progress);
+        }
+        if (step.ready) {
+          const vp = session.buildVoiceprint(profile.deviceId, name.trim() || profile.name);
+          onVoiceprintChange(vp);
+          void stopEnrollment();
+        }
+      },
+      (err) => {
+        setRecError(err.message);
+        void stopEnrollment();
+      },
+    );
+    micRef.current = mic;
+    try {
+      await mic.start();
+    } catch (err) {
+      setRecError(err instanceof Error ? err.message : 'مش قادر أشغّل الميكروفون.');
+      await stopEnrollment();
+    }
+  };
 
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
@@ -660,6 +802,77 @@ function ProfilePanel({
             ))}
           </select>
         </label>
+
+        <section className="voiceprint-box" aria-label="بصمة الصوت">
+          <div className="voiceprint-head">
+            <strong>🔒 بصمة الصوت (التعرف على الصوت)</strong>
+            <label className="voiceprint-toggle">
+              <input
+                type="checkbox"
+                checked={voiceLockEnabled}
+                onChange={(event) => onVoiceLockEnabledChange(event.target.checked)}
+              />
+              <span>مفعّل</span>
+            </label>
+          </div>
+          <p className="voiceprint-desc">
+            {voiceprint
+              ? `✅ البصمة محفوظة — ${assistantName} بتسمع ${voiceprint.ownerName || name || 'صاحب الجهاز'} بس وما بتردش على أي صوت تاني.`
+              : `🎙️ لسه ما اتسجلتش بصمة صوت — ${assistantName} هتتعرف على صوتك تلقائياً أول ما تتكلم، أو سجّلها دلوقتي في 3 ثواني.`}
+          </p>
+
+          <label>
+            دقة مطابقة الصوت
+            <select
+              value={voiceLockSensitivity}
+              onChange={(event) =>
+                onVoiceLockSensitivityChange(event.target.value as VoiceLockSensitivity)
+              }
+            >
+              {VOICE_LOCK_SENSITIVITIES.map((item) => (
+                <option key={item} value={item}>
+                  {VOICE_LOCK_LABELS[item]}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          {recording ? (
+            <div className="voiceprint-progress-wrap">
+              <p className="voiceprint-prompt">
+                اتكلم دلوقتي: «أهلاً يا {assistantName}، ده صوتي عشان تحفظيه» ({Math.round(recProgress * 100)}%)
+              </p>
+              <div className="voiceprint-bar">
+                <div className="voiceprint-bar-fill" style={{ width: `${Math.round(recProgress * 100)}%` }} />
+              </div>
+              <button type="button" className="teacher-cancel" onClick={() => void stopEnrollment()}>
+                إلغاء التسجيل
+              </button>
+            </div>
+          ) : (
+            <div className="voiceprint-btns">
+              <button
+                type="button"
+                className="voiceprint-rec-btn"
+                onClick={() => void startEnrollment()}
+                disabled={sessionActive}
+                title={sessionActive ? 'اقفل المكالمة الأول لتسجيل بصمة جديدة' : 'سجّل بصمة صوتك'}
+              >
+                🎙️ {voiceprint ? 'إعادة تسجيل البصمة (3 ثواني)' : 'سجّل بصمة صوتك الآن (3 ثواني)'}
+              </button>
+              {voiceprint ? (
+                <button
+                  type="button"
+                  className="teacher-cancel"
+                  onClick={() => onVoiceprintChange(null)}
+                >
+                  مسح البصمة
+                </button>
+              ) : null}
+            </div>
+          )}
+          {recError ? <p className="teacher-message teacher-message--error">{recError}</p> : null}
+        </section>
 
         <div className="teacher-actions">
           <button type="submit" className="teacher-submit">

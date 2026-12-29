@@ -26,13 +26,37 @@ import {
   SPEECH_RMS_THRESHOLD,
 } from '../../domain/initiative.ts';
 import { isSessionActive, type SessionStatus } from '../../domain/sessionStatus.ts';
+import {
+  SpeakerEnrollmentSession,
+  SpeakerVerificationGate,
+  type VoiceLockSensitivity,
+  type VoiceprintProfile,
+} from '../../domain/speakerLock.ts';
 import { VOICE_STYLE_PRESETS } from '../../domain/voicePitch.ts';
+
+export type VoiceLockUiState =
+  | 'off'
+  | 'enrolling'
+  | 'listening_locked'
+  | 'matched'
+  | 'rejected';
+
+export interface VoiceLockOptions {
+  readonly enabled: boolean;
+  readonly sensitivity: VoiceLockSensitivity;
+  readonly voiceprint: VoiceprintProfile | null;
+  readonly deviceId: string;
+  readonly ownerName: string;
+  readonly onVoiceprintEnrolled: (profile: VoiceprintProfile) => void;
+}
 
 export interface VoiceSessionState {
   readonly status: SessionStatus;
   readonly muted: boolean;
   readonly error: string | null;
   readonly activeTools: readonly string[];
+  readonly voiceLockState: VoiceLockUiState;
+  readonly enrollmentProgress: number;
   readonly connect: () => Promise<void>;
   readonly disconnect: () => Promise<void>;
   readonly toggleMute: () => void;
@@ -41,6 +65,9 @@ export interface VoiceSessionState {
   /** Sends text context now, or queues it until the session is connected. Returns true if sent now. */
   readonly shareContext: (text: string) => boolean;
 }
+
+/** 64 ms silent PCM chunk (1024 samples @ 16 kHz) sent once when gating blocks a stranger mid-turn. */
+const SILENCE_PULSE_B64 = btoa(String.fromCharCode(0).repeat(2048));
 
 function toToolResponseRecord(result: unknown): Readonly<Record<string, unknown>> {
   if (result !== null && typeof result === 'object' && !Array.isArray(result)) {
@@ -66,11 +93,14 @@ export function useVoiceSession(
   onPlayMedia?: (media: PlayableMedia) => void,
   onStopMedia?: () => void,
   voicePitchFactor = VOICE_STYLE_PRESETS.child.factor,
+  voiceLock?: VoiceLockOptions,
 ): VoiceSessionState {
   const [status, setStatus] = useState<SessionStatus>('idle');
   const [muted, setMuted] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [activeTools, setActiveTools] = useState<readonly string[]>([]);
+  const [voiceLockState, setVoiceLockState] = useState<VoiceLockUiState>('off');
+  const [enrollmentProgress, setEnrollmentProgress] = useState(0);
 
   const statusRef = useRef<SessionStatus>('idle');
   const mutedRef = useRef(false);
@@ -82,6 +112,12 @@ export function useVoiceSession(
   const onPlayMediaRef = useRef(onPlayMedia);
   const onStopMediaRef = useRef(onStopMedia);
   const voicePitchFactorRef = useRef(voicePitchFactor);
+  const voiceLockRef = useRef<VoiceLockOptions | undefined>(voiceLock);
+  const enrollmentRef = useRef<SpeakerEnrollmentSession | null>(null);
+  const gateRef = useRef<SpeakerVerificationGate | null>(null);
+  const lastGateAllowedRef = useRef(false);
+  const lockUiStateRef = useRef<VoiceLockUiState>('off');
+  const wakeLockRef = useRef<WakeLockSentinel | null>(null);
   const connectionRef = useRef<LiveConnection | null>(null);
   const inputRef = useRef<AudioInput | null>(null);
   const outputRef = useRef<AudioOutput | null>(null);
@@ -127,6 +163,40 @@ export function useVoiceSession(
     outputRef.current?.setPitchFactor?.(voicePitchFactor);
   }, [voicePitchFactor]);
 
+  const setLockUi = useCallback((next: VoiceLockUiState) => {
+    if (lockUiStateRef.current !== next) {
+      lockUiStateRef.current = next;
+      setVoiceLockState(next);
+    }
+  }, []);
+
+  useEffect(() => {
+    voiceLockRef.current = voiceLock;
+    if (!voiceLock || !voiceLock.enabled) {
+      gateRef.current = null;
+      enrollmentRef.current = null;
+      setLockUi('off');
+      return;
+    }
+    if (voiceLock.voiceprint) {
+      enrollmentRef.current = null;
+      if (gateRef.current) {
+        gateRef.current.setProfile(voiceLock.voiceprint);
+        gateRef.current.setSensitivity(voiceLock.sensitivity);
+      } else {
+        gateRef.current = new SpeakerVerificationGate(voiceLock.voiceprint, voiceLock.sensitivity);
+      }
+      if (lockUiStateRef.current === 'off' || lockUiStateRef.current === 'enrolling') {
+        setLockUi('listening_locked');
+      }
+    } else {
+      gateRef.current = null;
+      if (isSessionActive(statusRef.current)) {
+        setLockUi('enrolling');
+      }
+    }
+  }, [voiceLock, setLockUi]);
+
   const updateStatus = useCallback((next: SessionStatus) => {
     statusRef.current = next;
     setStatus(next);
@@ -158,6 +228,21 @@ export function useVoiceSession(
     inputLevelRef.current = 0;
     activeToolCallsRef.current.clear();
     setActiveTools([]);
+    enrollmentRef.current = null;
+    lastGateAllowedRef.current = false;
+    gateRef.current?.reset();
+    setEnrollmentProgress(0);
+    setLockUi(
+      voiceLockRef.current?.enabled
+        ? voiceLockRef.current.voiceprint
+          ? 'listening_locked'
+          : 'off'
+        : 'off',
+    );
+
+    const wakeLock = wakeLockRef.current;
+    wakeLockRef.current = null;
+    await wakeLock?.release().catch(() => undefined);
 
     const input = inputRef.current;
     inputRef.current = null;
@@ -305,6 +390,20 @@ export function useVoiceSession(
     output.setPitchFactor?.(voicePitchFactorRef.current);
     const resumed = output.resume();
 
+    // Keep mobile screen awake while talking with Dory.
+    if (navigator.wakeLock?.request) {
+      void navigator.wakeLock
+        .request('screen')
+        .then((sentinel) => {
+          if (manualDisconnectRef.current) {
+            void sentinel.release().catch(() => undefined);
+          } else {
+            wakeLockRef.current = sentinel;
+          }
+        })
+        .catch(() => undefined);
+    }
+
     try {
       await resumed;
       const grant = await deps.api.createLiveSession(
@@ -368,14 +467,88 @@ export function useVoiceSession(
       }
       connectionRef.current = connection;
 
+      const initialLock = voiceLockRef.current;
+      if (initialLock?.enabled) {
+        if (initialLock.voiceprint) {
+          gateRef.current = new SpeakerVerificationGate(initialLock.voiceprint, initialLock.sensitivity);
+          enrollmentRef.current = null;
+          setLockUi('listening_locked');
+        } else {
+          gateRef.current = null;
+          enrollmentRef.current = new SpeakerEnrollmentSession();
+          setEnrollmentProgress(0);
+          setLockUi('enrolling');
+        }
+      } else {
+        gateRef.current = null;
+        enrollmentRef.current = null;
+        setLockUi('off');
+      }
+
       const input = deps.createAudioInput(
         profile.audio.inputSampleRate,
-        (base64, rms) => {
+        (base64, rms, samples) => {
           inputLevelRef.current = rms;
           const active = connectionRef.current;
           if (!active || mutedRef.current || manualDisconnectRef.current) {
             return;
           }
+
+          const lock = voiceLockRef.current;
+          if (lock?.enabled && samples && samples.length > 0) {
+            if (!lock.voiceprint && !gateRef.current) {
+              // Case A: first-time auto-enrollment while conversing normally.
+              const enrollee = enrollmentRef.current ?? new SpeakerEnrollmentSession();
+              enrollmentRef.current = enrollee;
+              const step = enrollee.addFrame(samples, profile.audio.inputSampleRate);
+              if (step.accepted) {
+                setEnrollmentProgress(step.progress);
+              }
+              if (step.ready) {
+                const vp = enrollee.buildVoiceprint(lock.deviceId, lock.ownerName);
+                enrollmentRef.current = null;
+                gateRef.current = new SpeakerVerificationGate(vp, lock.sensitivity);
+                setEnrollmentProgress(1);
+                setLockUi('listening_locked');
+                lock.onVoiceprintEnrolled(vp);
+              }
+            } else if (gateRef.current) {
+              // Case B: voiceprint locked — gate out any voice other than the owner.
+              const verdict = gateRef.current.evaluate(
+                samples,
+                profile.audio.inputSampleRate,
+                Date.now(),
+              );
+              if (!verdict.allowAudio) {
+                if (lastGateAllowedRef.current) {
+                  lastGateAllowedRef.current = false;
+                  try {
+                    active.sendAudio(SILENCE_PULSE_B64, profile.audio.inputSampleRate);
+                  } catch {
+                    // Socket may already be closing.
+                  }
+                }
+                if (verdict.decision === 'rejected') {
+                  inputLevelRef.current = 0;
+                  setLockUi('rejected');
+                }
+                return;
+              }
+              lastGateAllowedRef.current = true;
+              if (verdict.decision === 'match') {
+                lastActivityAtRef.current = Date.now();
+                silenceNudgesRef.current = 0;
+                setLockUi('matched');
+              }
+              try {
+                active.sendAudio(base64, profile.audio.inputSampleRate);
+              } catch {
+                // Socket may already be closing.
+              }
+              return;
+            }
+          }
+
           if (rms >= SPEECH_RMS_THRESHOLD) {
             lastActivityAtRef.current = Date.now();
             silenceNudgesRef.current = 0;
@@ -492,6 +665,8 @@ export function useVoiceSession(
     muted,
     error,
     activeTools,
+    voiceLockState,
+    enrollmentProgress,
     connect,
     disconnect,
     toggleMute,

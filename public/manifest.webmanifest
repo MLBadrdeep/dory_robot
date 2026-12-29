@@ -1,0 +1,21 @@
+{
+  "name": "دوري · صاحبتك الذكية",
+  "short_name": "دوري",
+  "description": "روبوتة مصرية ذكية ومرحة للمذاكرة والهزار والقرآن والأغاني للأطفال",
+  "lang": "ar",
+  "dir": "rtl",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "theme_color": "#bfe9ff",
+  "background_color": "#bfe9ff",
+  "icons": [
+    {
+      "src": "/dory-logo.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

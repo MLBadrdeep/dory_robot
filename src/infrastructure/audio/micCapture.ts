@@ -12,22 +12,41 @@ const WORKLET_PROCESSOR = 'pcm-capture-processor';
 
 export interface MicCaptureOptions {
   readonly sampleRate: number;
-  readonly onAudioChunk: (base64Pcm: string, rmsLevel: number) => void;
+  readonly onAudioChunk: (base64Pcm: string, rmsLevel: number, samples: Float32Array) => void;
   readonly onError?: (error: Error) => void;
 }
 
+type AudioContextCtor = typeof AudioContext;
+
+function createMobileSafeAudioContext(desiredSampleRate: number): AudioContext {
+  const Ctor: AudioContextCtor | undefined =
+    globalThis.AudioContext ??
+    (globalThis as unknown as { webkitAudioContext?: AudioContextCtor }).webkitAudioContext;
+  if (!Ctor) {
+    throw new Error('AudioContext is not supported in this browser.');
+  }
+  try {
+    return new Ctor({ sampleRate: desiredSampleRate });
+  } catch {
+    // Older iOS Safari / Android WebViews may reject explicit non-hardware sample rates.
+    return new Ctor();
+  }
+}
+
 /**
- * Captures microphone audio via AudioWorklet, downsamples to the configured rate (mono),
- * encodes as 16-bit little-endian PCM base64, and reports live RMS levels.
+ * Captures microphone audio via AudioWorklet (with ScriptProcessor fallback for older
+ * mobile browsers), downsamples to the configured rate (mono), encodes as 16-bit PCM base64,
+ * and emits raw Float32 samples for on-device speaker verification.
  */
 export class MicCapture implements AudioInput {
-  private readonly onAudioChunk: (base64Pcm: string, rmsLevel: number) => void;
+  private readonly onAudioChunk: (base64Pcm: string, rmsLevel: number, samples: Float32Array) => void;
   private readonly onError?: (error: Error) => void;
   private readonly sampleRate: number;
   private audioContext: AudioContext | null = null;
   private mediaStream: MediaStream | null = null;
   private sourceNode: MediaStreamAudioSourceNode | null = null;
   private workletNode: AudioWorkletNode | null = null;
+  private scriptNode: ScriptProcessorNode | null = null;
   private silentGainNode: GainNode | null = null;
   private muted = false;
   private currentLevel = 0;
@@ -61,27 +80,22 @@ export class MicCapture implements AudioInput {
       });
       this.mediaStream = stream;
 
-      const context = new AudioContext({ sampleRate: this.sampleRate });
+      const context = createMobileSafeAudioContext(this.sampleRate);
       this.audioContext = context;
 
       if (context.state === 'suspended') {
         await context.resume();
       }
 
-      await context.audioWorklet.addModule(WORKLET_URL);
-
       const source = context.createMediaStreamSource(stream);
-      const worklet = new AudioWorkletNode(context, WORKLET_PROCESSOR);
       const silentGain = context.createGain();
       silentGain.gain.value = 0;
 
-      worklet.port.onmessage = (event: MessageEvent<Float32Array>) => {
+      const handleRawSamples = (rawSamples: Float32Array) => {
         if (this.muted) {
           this.currentLevel = 0;
           return;
         }
-
-        const rawSamples = event.data;
         if (!(rawSamples instanceof Float32Array) || rawSamples.length === 0) {
           return;
         }
@@ -99,15 +113,39 @@ export class MicCapture implements AudioInput {
         this.currentLevel = rms;
         const pcm16 = float32ToInt16Pcm(samples);
         const base64 = int16ToBase64(pcm16);
-        this.onAudioChunk(base64, rms);
+        this.onAudioChunk(base64, rms, samples);
       };
 
-      source.connect(worklet);
-      worklet.connect(silentGain);
+      let attachedWorklet = false;
+      if (context.audioWorklet) {
+        try {
+          await context.audioWorklet.addModule(WORKLET_URL);
+          const worklet = new AudioWorkletNode(context, WORKLET_PROCESSOR);
+          worklet.port.onmessage = (event: MessageEvent<Float32Array>) => handleRawSamples(event.data);
+          source.connect(worklet);
+          worklet.connect(silentGain);
+          this.workletNode = worklet;
+          attachedWorklet = true;
+        } catch {
+          attachedWorklet = false;
+        }
+      }
+
+      if (!attachedWorklet) {
+        // Fallback for mobile WebViews or older iOS Safari without AudioWorklet.
+        const processor = context.createScriptProcessor(2048, 1, 1);
+        processor.onaudioprocess = (event: AudioProcessingEvent) => {
+          const input = event.inputBuffer.getChannelData(0);
+          handleRawSamples(new Float32Array(input));
+        };
+        source.connect(processor);
+        processor.connect(silentGain);
+        this.scriptNode = processor;
+      }
+
       silentGain.connect(context.destination);
 
       this.sourceNode = source;
-      this.workletNode = worklet;
       this.silentGainNode = silentGain;
     } catch (error) {
       await this.stop();
@@ -145,6 +183,12 @@ export class MicCapture implements AudioInput {
       this.workletNode.port.onmessage = null;
       this.workletNode.disconnect();
       this.workletNode = null;
+    }
+
+    if (this.scriptNode) {
+      this.scriptNode.onaudioprocess = null;
+      this.scriptNode.disconnect();
+      this.scriptNode = null;
     }
 
     if (this.sourceNode) {

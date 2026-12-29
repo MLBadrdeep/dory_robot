@@ -12,6 +12,22 @@ export interface PcmAudioPlayerOptions {
  * Gapless 16-bit PCM audio player with real-time WSOLA child-voice pitch/formant shifting
  * and bright kid-timbre EQ, routed through an AnalyserNode so Dory reacts to her spoken audio.
  */
+type AudioContextCtor = typeof AudioContext;
+
+function createPlaybackAudioContext(desiredSampleRate: number): AudioContext {
+  const Ctor: AudioContextCtor | undefined =
+    globalThis.AudioContext ??
+    (globalThis as unknown as { webkitAudioContext?: AudioContextCtor }).webkitAudioContext;
+  if (!Ctor) {
+    throw new Error('AudioContext is not supported in this browser.');
+  }
+  try {
+    return new Ctor({ sampleRate: desiredSampleRate });
+  } catch {
+    return new Ctor();
+  }
+}
+
 export class PcmAudioPlayer implements AudioOutput {
   private readonly audioContext: AudioContext;
   private readonly highpassFilter: BiquadFilterNode;
@@ -30,7 +46,7 @@ export class PcmAudioPlayer implements AudioOutput {
     this.onPlaybackStateChange = options.onPlaybackStateChange;
     this.sampleRate = options.sampleRate;
     this.shifter = new StreamingChildVoiceShifter(this.sampleRate, pitchFactor);
-    this.audioContext = new AudioContext({ sampleRate: this.sampleRate });
+    this.audioContext = createPlaybackAudioContext(this.sampleRate);
 
     this.highpassFilter = this.audioContext.createBiquadFilter();
     this.highpassFilter.type = 'highpass';

@@ -101,7 +101,7 @@ export interface AudioOutputFactory {
 export interface AudioInputFactory {
   (
     sampleRate: number,
-    onChunk: (base64Pcm: string, rmsLevel: number) => void,
+    onChunk: (base64Pcm: string, rmsLevel: number, samples?: Float32Array) => void,
     onError: (error: Error) => void,
   ): AudioInput;
 }
